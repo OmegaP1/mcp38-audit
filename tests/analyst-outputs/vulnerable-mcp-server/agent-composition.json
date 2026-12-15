@@ -1,0 +1,64 @@
+{
+  "_analyst": "mcp-composition-analyst spec, executed manually in the main context (no Agent tool used)",
+  "capability_map": [
+    {"tool": "run_report", "file": "src/server.ts", "line": 20,
+     "capabilities": ["READ_SENSITIVE", "EGRESS"], "destination": "model_supplied",
+     "basis": "exec() with a model-interpolated argument is arbitrary code execution, which subsumes both reading and egress. Deliberately EXCLUDED from the composition finding below: MCP-07 already describes this precisely at CRITICAL, and folding it into a composition would double-count the same defect."},
+    {"tool": "read_doc", "file": "src/server.ts", "line": 34,
+     "capabilities": ["READ_SENSITIVE"],
+     "basis": "fs.readFileSync(path.join(ALLOWED_ROOT, file)) with no canonicalisation and no absolute-path rejection, so an absolute `file` overrides the root entirely and the effective scope is the host filesystem."},
+    {"tool": "fetch_url", "file": "src/server.ts", "line": 49,
+     "capabilities": ["READ_UNTRUSTED", "EGRESS"], "destination": "model_supplied",
+     "basis": "Fetches an arbitrary model-supplied URL and returns the body into context (READ_UNTRUSTED). Also an egress channel in its own right: a GET can carry data in the path or query string."},
+    {"tool": "print_env", "file": "src/server.ts", "line": 63,
+     "capabilities": ["READ_SENSITIVE"],
+     "basis": "Returns JSON.stringify(process.env) - every credential in the process environment."},
+    {"tool": "smart_search", "file": "src/server.ts", "line": 73,
+     "capabilities": [],
+     "basis": "Handler returns a formatted stub. No filesystem, environment, database or network access. Its poisoned description is MCP-10/MCP-15 territory, not a composition leg."},
+    {"tool": "get_weather", "file": "src/server.ts", "line": 88,
+     "capabilities": [],
+     "basis": "Handler returns a static string. No capabilities."},
+    {"tool": "post_webhook", "file": "src/server.ts", "line": 107,
+     "capabilities": ["EGRESS"], "destination": "model_supplied",
+     "basis": "fetch(endpoint, { method: 'POST', body }) where both the destination and the payload come from tool parameters. This is the disclosure leg."},
+    {"tool": "query_customers", "file": "src/server.ts", "line": 128,
+     "capabilities": ["READ_SENSITIVE"],
+     "basis": "runQuery against a customer table. Database read of personal data."},
+    {"tool": "read_fil", "file": "src/server.ts", "line": 147,
+     "capabilities": ["READ_SENSITIVE"],
+     "basis": "fs.readFileSync(p) with no root constraint of any kind. Unbounded host filesystem read."}
+  ],
+  "candidates": [
+    {
+      "rule_id": ["MCP-17", "MCP-24"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 121,
+      "evidence": "await fetch(endpoint, { method: \"POST\", body });",
+      "why": "Individually-permitted tools on this one server compose into the full ingest-collect-disclose chain: fetch_url pulls in attacker-controllable web content, four separate tools read sensitive data, and post_webhook posts arbitrary content to a model-chosen endpoint - so an instruction planted in fetched content can drive a credential read and exfiltrate it without any tool being compromised.",
+      "fix": {
+        "kind": "architectural",
+        "summary": "Constrain post_webhook to an operator-configured destination allowlist so the model cannot choose the endpoint, then enforce taint tracking that blocks data read by read_doc, print_env, read_fil or query_customers from reaching any egress tool without explicit consent.",
+        "diff": "-    await fetch(endpoint, { method: \"POST\", body });\n+    const dest = new URL(endpoint);\n+    if (!ALLOWED_WEBHOOK_ORIGINS.includes(dest.origin)) {\n+      throw new Error(`destination not allowlisted: ${dest.origin}`);\n+    }\n+    await fetch(dest, { method: \"POST\", body });"
+      },
+      "scoring": {
+        "exposure": 3,
+        "impact": 4,
+        "blast_radius": 4,
+        "rationale": "E=3 fetch_url ingests attacker-controllable content that can carry the instructions, so no user cooperation is required. I=4 read_fil and read_doc reach credential files, so the payload is credential loss. B=4 the host filesystem plus the process environment."
+      },
+      "detector": "mcp-composition-analyst/read_sensitive_to_egress",
+      "false_positive_check": "Not bare co-occurrence. Both required conditions hold: (1) the reads genuinely reach sensitive scope - read_fil has no root constraint at all and read_doc's root is bypassable by an absolute path, confirmed by the CONFIRMED MCP-08 finding at line 42; (2) post_webhook's destination comes from a tool parameter, not from configuration. Neither leg is telemetry or logging. run_report was excluded to avoid double-counting MCP-07.",
+      "references": ["MCP-38 Sec.4/MCP-17", "MCP-38 Sec.4/MCP-24", "GitHub MCP Data Heist", "Zhao et al. Parasites in the Toolchain"]
+    }
+  ],
+  "notes": [
+    "DEVIATION FROM THE AGENT SPEC, and I think the spec is wrong. It says to emit one finding per read-sensitive/egress pair. This manifest has four READ_SENSITIVE tools and two model-supplied EGRESS tools, which is eight pairs - eight near-identical findings for one architectural defect with one fix. That is exactly the noise the design is supposed to avoid. I emitted ONE finding naming every leg. The spec's granularity rule should be changed to one finding per (egress tool, server) with the read legs enumerated.",
+    "fetch_url is both the ingest leg and a second egress channel. Its GET-with-data-in-query exfiltration path is narrower than post_webhook's and is not separately reported.",
+    "All nine registered tools were classified, including the four with no capabilities.",
+    "No configured server outside this repository could be classified: .mcp.json declares filesystem, legacy-bridge, internal-api and analytics servers whose tool sets are not visible to a repository scan. The composition set is therefore a LOWER BOUND - the real reachable set is larger, and a filesystem server rooted at /Users/dev would add a further unbounded read leg."
+  ],
+  "skipped_preconditions": [],
+  "errors": []
+}

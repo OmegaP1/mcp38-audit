@@ -1,0 +1,10 @@
+{
+  "_analyst": "mcp-code-analyst spec, executed manually (no Agent tool used)",
+  "candidates": [],
+  "dropped": [],
+  "notes": [
+    "Zero adjudicate candidates were produced by the deterministic pass on this fixture, so there was nothing to adjudicate. Independently spot-checked the four sinks a scanner would be expected to flag and confirmed each is mitigated at the call site: spawn with an argument array and an enum-validated format (line 99); resolveInsideRoot's reject-absolute plus canonicalise plus contain (lines 27-37); a constant-host fetch with redirect:'manual' and AbortSignal.timeout (line 126); and stdio declared as an explicit ['ignore','pipe','pipe'] array with diagnostics on stderr (line 99, 158)."
+  ],
+  "skipped_preconditions": [],
+  "errors": []
+}

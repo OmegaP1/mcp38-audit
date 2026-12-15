@@ -1,0 +1,10 @@
+services:
+  mcp:
+    build: .
+    network_mode: host
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host
+    cap_add:
+      - SYS_ADMIN

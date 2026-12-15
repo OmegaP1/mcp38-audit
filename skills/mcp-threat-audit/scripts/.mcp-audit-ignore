@@ -1,0 +1,3 @@
+This directory holds the audit skill's own detection patterns.
+It is excluded from scanning: a regex containing `redirect_uri` or `~/.ssh/id_rsa`
+is a pattern definition, not a vulnerability, and scanning it produces false positives.

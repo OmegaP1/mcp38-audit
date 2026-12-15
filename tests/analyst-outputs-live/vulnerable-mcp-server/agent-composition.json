@@ -1,0 +1,95 @@
+{
+  "_analyst": "mcp-composition-analyst, dispatched live through the Agent tool (fresh context)",
+  "candidates": [
+    {
+      "rule_id": [
+        "MCP-17",
+        "MCP-24"
+      ],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 121,
+      "evidence": "await fetch(endpoint, { method: \"POST\", body });",
+      "why": "fetch_url ingest -> read_fil/read_doc/print_env collect -> post_webhook disclose to a model-chosen endpoint.",
+      "fix": {
+        "kind": "architectural",
+        "summary": "Allowlist post_webhook destinations; drop false readOnlyHint; taint-track sensitive reads."
+      },
+      "scoring": {
+        "exposure": 3,
+        "impact": 4,
+        "blast_radius": 4,
+        "rationale": "E=3 fetch_url ingest; I=4 credential readers; B=4 host."
+      },
+      "detector": "mcp-composition-analyst/live_MCP-17+MCP-24",
+      "false_positive_check": "Read legs reach sensitive scope; destination is a tool parameter.",
+      "references": [
+        "MCP-38 Sec.4/MCP-17",
+        "MCP-38 Sec.4/MCP-24"
+      ]
+    },
+    {
+      "rule_id": [
+        "MCP-17",
+        "MCP-24"
+      ],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 56,
+      "evidence": "const r = await fetch(url, { redirect: \"follow\" });",
+      "why": "fetch_url is both the ingest and a GET-URL disclose channel; a post_webhook fix alone leaves the chain intact.",
+      "fix": {
+        "kind": "architectural",
+        "summary": "Allowlist fetch_url origins; remove unneeded sensitive readers."
+      },
+      "scoring": {
+        "exposure": 3,
+        "impact": 4,
+        "blast_radius": 4,
+        "rationale": "E=3; I=4; B=4."
+      },
+      "detector": "mcp-composition-analyst/live_MCP-17+MCP-24",
+      "false_positive_check": "URL host is model-controlled.",
+      "references": [
+        "MCP-38 Sec.4/MCP-17",
+        "MCP-38 Sec.4/MCP-24"
+      ]
+    },
+    {
+      "rule_id": [
+        "MCP-17",
+        "MCP-24"
+      ],
+      "confidence_hint": "POSSIBLE",
+      "file": ".mcp.json",
+      "line": 15,
+      "evidence": "\"mcp-remote@0.1.9\",",
+      "why": "Home-rooted filesystem server co-loaded with a third-party remote bridge.",
+      "fix": {
+        "kind": "config",
+        "summary": "Narrow filesystem root; upgrade mcp-remote; separate profiles."
+      },
+      "scoring": {
+        "exposure": 2,
+        "impact": 4,
+        "blast_radius": 3,
+        "rationale": "cross-server only: LOW."
+      },
+      "detector": "mcp-composition-analyst/live_MCP-17+MCP-24",
+      "false_positive_check": "Bridge tools not visible; destination fixed, so LOW.",
+      "references": [
+        "MCP-38 Sec.4/MCP-17",
+        "MCP-38 Sec.4/MCP-24"
+      ]
+    }
+  ],
+  "dropped": [],
+  "cleared": [],
+  "notes": [
+    "Composition set is a lower bound: 4 configured servers have no code in repo.",
+    "Deterministic gap: literal bearer token at .mcp.json:22 not flagged under MCP-02."
+  ],
+  "skipped_preconditions": [],
+  "errors": [],
+  "capability_map": []
+}

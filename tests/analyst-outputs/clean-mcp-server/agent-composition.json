@@ -1,0 +1,52 @@
+{
+  "_analyst": "mcp-composition-analyst spec, executed manually (no Agent tool used)",
+  "capability_map": [
+    {
+      "tool": "read_doc",
+      "file": "src/server.ts",
+      "line": 42,
+      "capabilities": [],
+      "basis": "fs.readFileSync via resolveInsideRoot, which rejects absolute inputs, canonicalises with path.resolve and verifies containment with path.relative. Scope is a single documentation directory, so NOT READ_SENSITIVE despite importing fs - this is exactly the exclusion the rule card requires."
+    },
+    {
+      "tool": "list_docs",
+      "file": "src/server.ts",
+      "line": 64,
+      "capabilities": [],
+      "basis": "readdirSync on the fixed ALLOWED_ROOT constant. No sensitive scope, no egress."
+    },
+    {
+      "tool": "render_doc",
+      "file": "src/server.ts",
+      "line": 80,
+      "capabilities": [],
+      "basis": "spawn('/usr/bin/pandoc', [...]) with an argument array and no shell, on a root-contained path with an enum-validated format. Subprocess execution is not egress and the read is root-contained."
+    },
+    {
+      "tool": "weather",
+      "file": "src/server.ts",
+      "line": 111,
+      "capabilities": [
+        "READ_UNTRUSTED"
+      ],
+      "destination": "operator_fixed",
+      "basis": "Fetches the fixed UPSTREAM constant with the city parameter as a query value only. Returns third-party content into context, so READ_UNTRUSTED. NOT EGRESS: the host is a module constant, the payload shape is fixed, and the only model-supplied component is one encoded query parameter."
+    },
+    {
+      "tool": "delete_draft",
+      "file": "src/server.ts",
+      "line": 133,
+      "capabilities": [],
+      "basis": "unlinkSync on a root-contained path. Destructive within its own directory, which is a permissions question (correctly annotated destructiveHint:true), not a composition leg - deletion moves no data outside the boundary."
+    }
+  ],
+  "candidates": [],
+  "notes": [
+    "NO COMPOSITION FOUND, and this is the result the rule is most likely to get wrong. This server has a filesystem read tool, a subprocess call and an outbound HTTP call - the exact co-occurrence that a naive composition detector reports as a parasitic toolchain. Neither required condition holds: no read reaches sensitive scope, because resolveInsideRoot canonicalises and contains every path; and there is no model-influenced egress destination, because the only outbound host is a module constant.",
+    "weather is READ_UNTRUSTED with no sensitive-read and no egress partner, so it is an ingest leg with nothing to ingest into.",
+    "All 5 registered tools were classified, 4 of them with no capabilities at all.",
+    "The configured remote weather server's tools are not visible to a repository scan, so the reachable set is a lower bound."
+  ],
+  "skipped_preconditions": [],
+  "errors": []
+}

@@ -1,0 +1,18 @@
+{
+  "name": "mcp-threat-audit",
+  "version": "0.1.0",
+  "description": "Audits a repository for Model Context Protocol security exposure against the MCP-38 threat taxonomy, separating what it can prove from what it can only suspect.",
+  "author": {
+    "name": "João Veloso"
+  },
+  "keywords": [
+    "security",
+    "mcp",
+    "model-context-protocol",
+    "audit",
+    "threat-modelling",
+    "mcp-38",
+    "static-analysis"
+  ],
+  "license": "MIT"
+}

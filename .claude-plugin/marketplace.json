@@ -1,0 +1,13 @@
+{
+  "name": "mcp38-audit",
+  "owner": {
+    "name": "João Veloso"
+  },
+  "plugins": [
+    {
+      "name": "mcp-threat-audit",
+      "source": "./",
+      "description": "MCP-38 repository security audit: one orchestrator skill, three read-only analyst subagents, deterministic scanner scripts, and an honest unassessed-surface report."
+    }
+  ]
+}

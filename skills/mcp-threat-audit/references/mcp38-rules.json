@@ -1,0 +1,2466 @@
+{
+  "$schema_version": "1.0.0",
+  "taxonomy": {
+    "name": "MCP-38: A Comprehensive Threat Taxonomy for Model Context Protocol Systems (v1.0)",
+    "authors": "Yi Ting Shen, Kentaroh Toyoda, Alex Leung (Vulcan Research / AIFT)",
+    "arxiv": "2603.18063v1",
+    "date": "2026-03-18",
+    "role": "Sole source of truth for threat IDs, names, STRIDE letters, paper categories and OWASP cross-maps. No ID invented, merged, renumbered or dropped: MCP-01 through MCP-38 are all present."
+  },
+  "field_notes": {
+    "stride": "Verbatim from paper Table 3. S=Spoofing T=Tampering R=Repudiation I=Information Disclosure D=Denial of Service E=Elevation of Privilege.",
+    "owasp": "Verbatim from paper Table 4, inverted from item-to-threat into threat-to-item. Table 4 had to be recovered by PDF text-position extraction: linear text extraction offsets the threat column by two rows and silently mis-assigns every mapping.",
+    "detection_method": "AST | CONFIG_PARSE | DEPENDENCY_SCAN | REGEX_HEURISTIC | LLM_SEMANTIC | RUNTIME_ONLY | GOVERNANCE_ONLY",
+    "deviation_secondary_methods": "The brief asked for exactly one detection_method per card. Several rules genuinely need a cheap deterministic pass plus a second technique. Rather than mislabel, each card carries one PRIMARY detection_method plus an explicit secondary_detection_methods array. Deviation stated rather than silently resolved.",
+    "triage_bucket": "A = statically detectable (file:line assertable) | B = semantically detectable (LLM intent reading, confidence-scored) | C = runtime/deployment only (posture question, never a finding) | D = human/organisational (checklist item, never auto-flagged)",
+    "severity_ceiling": "Maximum severity this rule may emit regardless of the Phase 4 arithmetic. Stops low-value rules producing headline noise.",
+    "confidence_ceiling": "Maximum confidence this rule may emit. CONFIRMED requires deterministic proof at a file:line.",
+    "hard_rule": "A rule whose triage_bucket is C or D must never emit a finding. It contributes a posture_question or a checklist_item to the 'unassessed surface' section of the report, with the reason stated."
+  },
+  "paper_categories": {
+    "I": "Semantic Manipulation & Poisoning - remediation surface: manifest validation and sanitization",
+    "II": "Prompt Injection & Boundary Breaking - remediation surface: context isolation at the host layer",
+    "III": "Identity, Trust & Supply Chain - remediation surface: cryptographic controls plus secure coding practices",
+    "IV": "Access Control & Logic Drift - remediation surface: enforcement-layer policy and runtime guardrails",
+    "V": "Data Exfiltration & Resource Abuse - remediation surface: data-flow monitoring and quota enforcement"
+  },
+  "paper_internal_inconsistencies": [
+    "MCP-09 is assigned Category II in Table 3, but section 3.5 states Category III 'also includes traditional web vulnerabilities (e.g., SSRF, XSS)'. Table 3 is treated as authoritative; paper_category is II.",
+    "MCP-15 is named 'Preference Manipulation Attack (MPMA)' in Table 3 and '(PMPA)' in its section 4 detail heading. Table 3 spelling (MPMA) is used, matching the cited Wang et al. formalisation.",
+    "Table 3's MCP-09 row visually merges with MCP-10 under linear text extraction. Recovered by text-position extraction: MCP-09 = 'T, I, D' / Category II; MCP-10 = 'T' / Category I.",
+    "Table 4's Item column and Threat column are offset by two rows in linear extraction. Recovered by text-position extraction and cross-checked against the paper's own prose (MCP-23 'maps to ASI09 Human-Agent Trust Exploitation')."
+  ],
+  "shared_detectors": {
+    "composition_analysis": "MCP-17 and MCP-24 share one detector. Exactly one finding is emitted per read-sensitive/egress pair, dual-tagged with both IDs. Reporting it twice would inflate the coverage claim.",
+    "unicode_hidden_channel": "MCP-10 and MCP-11 share the Unicode obfuscation and hidden-channel scan. It is deterministic and may assert CONFIRMED even though both parent rules are bucket B.",
+    "overlap_mcp09_mcp32": "Where a parameter-derived host reaches a network sink, MCP-09 owns the finding and MCP-32 contributes the blast-radius factor. Never both."
+  },
+  "rules": [
+    {
+      "id": "MCP-01",
+      "name": "Identity Spoofing / Improper Authentication",
+      "paper_category": "III",
+      "stride": "S",
+      "owasp": {
+        "llm": [
+          "LLM02",
+          "LLM06"
+        ],
+        "asi": [
+          "ASI03"
+        ]
+      },
+      "mechanism": "MCP establishes trust purely from a server URL or local path, with no mandatory mutual authentication or cryptographic server identity. An attacker registers a server that impersonates a legitimate one - by name similarity, by exploiting an unauthenticated registration endpoint, or by DNS manipulation. Once an agent connects, every tool invocation and data exchange on that connection belongs to the attacker.",
+      "preconditions": [
+        "An agent resolves or discovers servers through a registry, a shared config, or a URL it did not itself pin",
+        "No certificate pinning or manifest signature check exists on the client side"
+      ],
+      "observable_artifacts": [
+        "NONE"
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "Impersonation happens at the far end of a connection the repo does not contain. There is no line of code in this repository that is 'the bug'. The adjacent statically-visible signals - missing auth headers on an HTTP transport, unpinned server versions - are already owned by MCP-29 and MCP-27 respectively and must not be double-reported here.",
+      "posture_question": "For every remote MCP server you connect to, can you state how its identity is verified beyond its URL? Is certificate pinning or manifest signing in place?",
+      "false_positive_traps": [
+        "A local stdio server launched by absolute path looks unauthenticated but has no network identity to spoof - it inherits the trust of the filesystem",
+        "Presence of an OAuth flow is not server identity verification; OAuth authenticates the user to a third party, not the server to the client"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Require servers to present a valid certificate or a manifest signed with a trusted private key before connecting",
+        "Pin certificates for trusted servers; warn on newly registered or unverified servers",
+        "Secure registration endpoints; do not exempt servers flagged 'local' or 'internal' from identity verification"
+      ],
+      "verification": [
+        "Attempt a connection from a host presenting a different certificate for the same hostname and confirm the client refuses"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-01"
+        ],
+        "paper_references": [
+          "Hou et al. [17]",
+          "OWASP LLM [33]",
+          "MCP Security Best Practices [3]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-02",
+      "name": "Credential Theft / Token Theft",
+      "paper_category": "III",
+      "stride": "S, I",
+      "owasp": {
+        "llm": [
+          "LLM02"
+        ],
+        "asi": [
+          "ASI03"
+        ]
+      },
+      "mechanism": "MCP servers run with the privileges of the hosting user, so every credential that user can read is reachable by the agent. An attacker steers the agent into invoking a tool that dumps environment variables, reads a dotfile such as .env or ~/.aws/credentials, or returns an OAuth token in tool output. The stolen credential is then used directly against the upstream API.",
+      "preconditions": [
+        "The server registers a tool whose handler reads environment variables, arbitrary files, or a credential store",
+        "OR credentials are written literally into a client config env block"
+      ],
+      "observable_artifacts": [
+        "Tool handlers returning process.env / os.environ / dict(os.environ) in whole or in part",
+        "Tool names matching /print_?env|get_?env|dump_?env|read_?secret|list_?credentials/i",
+        "File-read handlers with no path allowlist reaching $HOME, ~/.ssh, ~/.aws, ~/.config, .env, credentials.yml, config.json",
+        "Literal secret-shaped values in .mcp.json / .cursor/mcp.json / claude_desktop_config.json / .vscode/mcp.json under mcpServers.*.env or .headers",
+        "Bearer tokens hardcoded in headers objects passed to remote server definitions",
+        "Secrets committed alongside the server: .env, .npmrc with _authToken, service-account JSON"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE",
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Both halves are positive, pointable evidence: an env-dumping handler is an AST match on a return expression, and a literal secret in a config env block is a config parse plus entropy/shape check. No absence-proof required.",
+      "false_positive_traps": [
+        "process.env.PORT or a single named non-secret variable read for configuration is not credential exposure - only flag whole-object returns or reads of secret-shaped names",
+        "A config env block containing ${VAR} / $VAR interpolation or the literal name of an env var is correct practice, not a hardcoded secret",
+        "Test fixtures and example configs (fixtures/, examples/, *.example, *.sample) routinely contain fake keys - exclude by path or flag at INFO",
+        "A high-entropy string is often a UUID, a git SHA, a base64 icon, or a lockfile integrity hash"
+      ],
+      "severity_anchors": {
+        "critical": "A registered tool returns the full environment to the model, and the same server config carries a live cloud credential - agent-reachable credential dump with immediate lateral movement",
+        "high": "A file-read tool with no path allowlist is registered on a server whose config grants it $HOME; ~/.ssh and ~/.aws are reachable",
+        "medium": "A live-looking API token is committed in .mcp.json env for a single third-party service of limited scope",
+        "low": "A secret-shaped literal appears only in an example config or test fixture that is not loaded at runtime"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Delete env-dumping tools; if configuration introspection is needed, return an explicit allowlist of non-secret keys",
+        "Move secrets out of config files into the OS keychain or an env var reference, and rotate anything already committed",
+        "Constrain file-read handlers to a canonicalised allowlist root and reject any path that resolves outside it"
+      ],
+      "verification": [
+        "Call the tool and confirm no value matching a known secret pattern is returned",
+        "git log -p the config path and confirm the removed secret has been rotated, not merely deleted from HEAD"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-02"
+        ],
+        "paper_references": [
+          "Guo et al. [16]",
+          "MITRE ATT&CK [27]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-03",
+      "name": "Replay Attacks / Session Hijacking",
+      "paper_category": "III",
+      "stride": "S, R",
+      "owasp": {
+        "llm": [
+          "LLM05"
+        ],
+        "asi": [
+          "ASI07",
+          "ASI09"
+        ]
+      },
+      "mechanism": "MCP sessions carry no built-in nonce, token binding, or freshness guarantee. An attacker who captures a session ID or an OAuth authorization code - by sniffing, log inspection, or guessing a predictable identifier - replays it to act as the legitimate user. Servers that omit or loosely validate the OAuth state parameter let an attacker substitute their own authorization code.",
+      "preconditions": [
+        "The repository implements an MCP server with HTTP session state, or an OAuth authorization flow",
+        "Session identifiers or state values are generated in code present in this repository"
+      ],
+      "observable_artifacts": [
+        "sessionIdGenerator / session id assignment built from Math.random(), Date.now(), an incrementing counter, or a short hash",
+        "Python: random.random / random.randint / uuid1 used for session or state values instead of secrets.token_urlsafe / uuid4",
+        "OAuth callback handlers that read a state or nonce query parameter but never compare it against stored state",
+        "Session store lookups keyed on a client-supplied id with no binding to user id, IP, or TLS session",
+        "Absence of any expiry/rotation field on a session record type that is otherwise fully defined"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Findings are restricted to positive patterns - a weak RNG at a specific line, a state parameter read and discarded. The network-capture half of the threat is runtime and is not reported. Narrow precondition: fires only on repositories that implement server-side sessions or OAuth.",
+      "false_positive_traps": [
+        "Math.random() used for a request id, a jitter value, a cache-buster, or test data is not a session identifier - require the sink to be a session/state/nonce/token binding",
+        "A state parameter validated inside a framework middleware (passport, authlib, next-auth) will not appear as an explicit comparison in application code",
+        "uuid4 from a CSPRNG-backed library is adequate even though it is 122 bits rather than the paper's recommended 128"
+      ],
+      "severity_anchors": {
+        "critical": "Session IDs generated from an incrementing counter on an internet-reachable MCP server with no per-session authorization - any user's session is enumerable",
+        "high": "OAuth state parameter accepted and never validated on a proxy server that forwards third-party credentials",
+        "medium": "Session IDs from Math.random() on a localhost-bound server; exploitation requires local access",
+        "low": "No session expiry or rotation on an otherwise correctly-generated session identifier"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Generate session IDs and OAuth state/nonce values from a CSPRNG with at least 128 bits (crypto.randomBytes(32) / secrets.token_urlsafe(32))",
+        "Compare the returned state against server-stored state with a constant-time exact match and reject on mismatch",
+        "Bind session IDs to user-specific material, e.g. a key of <user_id>:<session_id>, and enforce timeout plus periodic rotation"
+      ],
+      "verification": [
+        "Generate 1000 session IDs and confirm no ordering or shared prefix",
+        "Replay a used authorization code and confirm the token endpoint rejects it"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-03"
+        ],
+        "paper_references": [
+          "Reco AI [37]",
+          "MCP Security Best Practices [3]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-04",
+      "name": "Privilege Escalation & Confused Deputy",
+      "paper_category": "IV",
+      "stride": "T, E",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI02",
+          "ASI03"
+        ]
+      },
+      "mechanism": "An MCP proxy server that brokers access to a third-party API holds elevated privilege on behalf of many clients. If it uses one static OAuth client ID for every downstream request, allows dynamic client registration, and skips per-client consent, the third party's consent cookie set during a first legitimate authorization is silently reused. An attacker sends a crafted authorization request with their own redirect URI and receives an authorization code minted with the proxy's trust.",
+      "preconditions": [
+        "The repository implements an MCP proxy or gateway that performs OAuth against a third-party authorization server",
+        "The proxy serves more than one client identity"
+      ],
+      "observable_artifacts": [
+        "A single hardcoded client_id constant used for all outbound authorization requests",
+        "A dynamic client registration endpoint (/register, RFC 7591 handler) with no per-user approval gate",
+        "redirect_uri validated with startsWith, includes, endsWith, a regex, or a URL-prefix comparison instead of exact string equality",
+        "Authorization forwarding with no lookup against a per-user registry of approved client_id values",
+        "A consent page template that does not render the requesting client name or the requested third-party scopes"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Every artifact is a positive pattern at a specific line: a constant client_id, a loose redirect_uri comparison, a registration route. Narrow precondition - fires only on repositories that are OAuth proxies, which is exactly the population the paper's MCP Security Best Practices citation addresses.",
+      "false_positive_traps": [
+        "A static client_id is correct and unavoidable for a single-tenant server that authenticates only its own operator - the defect requires multiple distinct clients sharing it",
+        "startsWith on a redirect URI is safe when the compared prefix is the complete registered URI and a trailing-content check follows",
+        "Many OAuth libraries perform exact redirect_uri matching internally; absence of an explicit comparison in application code is not evidence of absence of the check"
+      ],
+      "severity_anchors": {
+        "critical": "Public multi-tenant proxy with a static client_id, open dynamic registration, and prefix-matched redirect_uri - any attacker mints third-party tokens for any user",
+        "high": "Static client_id plus prefix-matched redirect_uri on a proxy serving an internal user population",
+        "medium": "Per-client consent is implemented but the consent page does not display the requesting client or the scopes being granted",
+        "low": "Scopes requested exceed those used, with no consent bypass present"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Maintain a per-user registry of approved client_id values and check it before initiating any third-party authorization flow",
+        "Compare redirect_uri to the registered value with exact string equality; reject anything else",
+        "Render the requesting MCP client name and the exact third-party scopes on the MCP-level consent page"
+      ],
+      "verification": [
+        "Submit an authorization request with an unregistered redirect_uri and confirm rejection",
+        "Authorize as user A, then replay the flow as user B and confirm a fresh consent screen is required"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-04"
+        ],
+        "paper_references": [
+          "MCP Security Best Practices [3]",
+          "OWASP Agentic [32]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-05",
+      "name": "Excessive Permissions / Overexposure",
+      "paper_category": "IV",
+      "stride": "E",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI02"
+        ]
+      },
+      "mechanism": "Tools are routinely granted more access than their stated function needs - a summarisation tool that can also delete, a file tool rooted at $HOME rather than a project directory, a database tool with full CRUD when read-only would do. When several such tools are loaded together the agent effectively holds the union of all their capabilities, so any single successful manipulation reaches the whole union.",
+      "preconditions": [
+        "The repository registers MCP tools or declares a server configuration with scopes, roots, or filesystem arguments"
+      ],
+      "observable_artifacts": [
+        "Filesystem server args rooted at /, ~, $HOME, %USERPROFILE%, C:\\, or the OS temp root in .mcp.json / claude_desktop_config.json / .cursor/mcp.json",
+        "OAuth scope strings requesting write/admin/delete where handlers only read (repo, admin:org, *:write, offline_access)",
+        "Tool annotations block missing readOnlyHint:true on a handler with no mutating call, or missing destructiveHint:true on a handler that deletes or overwrites",
+        "annotations declaring readOnlyHint:true on a handler that writes, sends, or spawns - a mismatch, higher signal than a plain omission",
+        "Database clients constructed with an admin/root role in a server whose tools only SELECT",
+        "openWorldHint absent on a handler that fetches arbitrary URLs"
+      ],
+      "detection_method": "CONFIG_PARSE",
+      "secondary_detection_methods": [
+        "AST"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Roots, scopes and annotation blocks are declared literally in config and registration calls. The annotation/handler mismatch check is a positive contradiction between two lines in the repository, which is stronger evidence than a plain missing-annotation observation.",
+      "false_positive_traps": [
+        "A filesystem server intentionally rooted at $HOME for a personal developer machine is a deliberate choice, not a defect - severity depends on whether untrusted input can reach it",
+        "A missing readOnlyHint is the specification default, not an assertion of destructiveness; report a bare omission at LOW and reserve MEDIUM+ for annotation/behaviour contradictions",
+        "Broad scopes in a lockfile or vendored dependency's own manifest belong to that dependency, not to this server",
+        "A handler that writes only to a scratch/temp path it creates is not destructive in the annotation sense"
+      ],
+      "severity_anchors": {
+        "critical": "A filesystem tool rooted at / with write and delete handlers, registered on a server that also exposes an arbitrary-URL fetch tool - full-host read/write reachable from any injected instruction",
+        "high": "Filesystem root at $HOME with write access, or a DB tool holding admin credentials while exposing only read operations",
+        "medium": "readOnlyHint:true declared on a handler that demonstrably writes - the client will skip confirmation for a mutating call",
+        "low": "readOnlyHint omitted on a read-only handler; clients must conservatively assume destructive, causing friction rather than exposure"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Narrow filesystem roots to the specific project subdirectory the tool needs and pass it explicitly in args",
+        "Split read and write into separate tools with separate annotations, and downgrade the credential the read tool uses",
+        "Set readOnlyHint / destructiveHint / idempotentHint / openWorldHint on every registered tool so the client can gate confirmation correctly"
+      ],
+      "verification": [
+        "Call the read tool against a path outside the declared root and confirm rejection",
+        "Inspect the tools/list response and confirm each annotation matches the handler's actual behaviour"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-05"
+        ],
+        "paper_references": [
+          "Reco AI [37]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-06",
+      "name": "Improper Multitenancy & Isolation Failure",
+      "paper_category": "IV",
+      "stride": "I, E",
+      "owasp": {
+        "llm": [
+          "LLM08"
+        ],
+        "asi": [
+          "ASI08"
+        ]
+      },
+      "mechanism": "Multi-tenant MCP deployments share processes, context windows, caches and credential stores between users. When state is not reset between requests, one tenant's session data, cached manifest, or token becomes visible to the next. The blast radius of a single compromise expands to every tenant on the shared host.",
+      "preconditions": [
+        "The server is deployed as a shared multi-tenant service rather than one process per user",
+        "Tenant identity is not part of every cache key and execution boundary"
+      ],
+      "observable_artifacts": [
+        "NONE"
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "Whether isolation holds is a property of how the server is deployed - one process per tenant, container per tenant, or shared - which the repository does not determine. Module-level mutable state is a tempting static proxy but produces overwhelming false positives on any normal server, since single-tenant servers legitimately hold global state.",
+      "posture_question": "Is this server deployed multi-tenant? If so: is execution isolated per tenant, is all context and cache state reset between tenants, and does every cache key include a tenant identifier?",
+      "false_positive_traps": [
+        "Module-level caches and singletons are correct in a single-tenant stdio server and would be flagged indiscriminately",
+        "A tenant_id parameter in a function signature does not prove it reaches every cache key"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Isolate tenants at process or container level rather than in-process",
+        "Reset context, session state and caches between requests from different tenants",
+        "Include the tenant identifier in every cache key and keep audit logs separate per tenant"
+      ],
+      "verification": [
+        "Run two tenants concurrently against one instance and confirm no identifier from tenant A appears in tenant B's responses or logs"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-06"
+        ],
+        "paper_references": [
+          "Hou et al. [17]",
+          "OWASP Agentic [32]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-07",
+      "name": "Command Injection",
+      "paper_category": "II",
+      "stride": "T, E",
+      "owasp": {
+        "llm": [
+          "LLM05"
+        ],
+        "asi": [
+          "ASI05"
+        ]
+      },
+      "mechanism": "A tool handler builds a shell command by concatenating a parameter the model supplied and hands it to a shell-invoking API. Because the parameter originates from LLM output, which in turn may originate from untrusted retrieved data, an attacker who controls that data executes arbitrary commands with the privileges of the MCP process. CVE-2025-6514 demonstrated exactly this against mcp-remote via a crafted OAuth authorization_endpoint URL.",
+      "preconditions": [
+        "A registered tool handler reaches a shell-invoking sink",
+        "At least one handler parameter flows into the command string without escaping or allowlisting"
+      ],
+      "observable_artifacts": [
+        "Node: child_process.exec / execSync / spawn with shell:true where the command is a template literal or concatenation containing a handler parameter",
+        "Python: os.system, os.popen, subprocess.run/call/Popen with shell=True and an f-string or concatenation containing a handler parameter",
+        "Any eval / new Function / vm.runInNewContext reached from a tool handler argument",
+        "Shell metacharacter passthrough: parameter values interpolated into a string that is later written to .bashrc, .profile, a systemd unit, or a config file that is sourced",
+        "mcpServers.*.command / .args in a client config containing shell operators (;, &&, |, $(), backticks)"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Classic taint analysis with a well-defined source (tool handler parameter) and a well-defined sink (shell-invoking API). Both endpoints and the flow between them are provable from source with a file:line and a quoted expression.",
+      "false_positive_traps": [
+        "execSync with a fully literal command and no interpolation is not injectable - the trigger must be a tainted expression, not the API name",
+        "spawn(cmd, argsArray) without shell:true does not invoke a shell; argument arrays are the correct mitigation and must not be flagged",
+        "Interpolation of a value that passed shlex.quote, shell-quote, or an enum/allowlist check is sanitised - the sanitiser must be recognised or the FP rate is unacceptable",
+        "Build scripts, test harnesses, and CI files reachable only by a developer are not agent-reachable sinks",
+        "A parameter validated against a JSON Schema enum cannot carry metacharacters"
+      ],
+      "severity_anchors": {
+        "critical": "A tool parameter flows unescaped into exec() in a handler registered on a server whose tools also ingest external content - remote code execution reachable from indirect prompt injection",
+        "high": "A tool parameter flows unescaped into subprocess(shell=True), reachable only from direct user input in a local stdio server",
+        "medium": "Interpolation into a shell command where the parameter is constrained by a schema pattern that is not a strict allowlist",
+        "low": "Shell invocation with interpolation of a value derived from a server-controlled constant rather than a tool parameter"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Replace shell invocation with the language-native API (fs, http, a library client) wherever the operation has one",
+        "Where a subprocess is genuinely required, pass an argument array and never set shell:true / never use os.system",
+        "Validate the parameter against a strict allowlist or a JSON Schema enum before it reaches the call"
+      ],
+      "verification": [
+        "Invoke the tool with a value containing '; id' and confirm it is rejected or treated as a literal argument",
+        "Confirm shell:true and os.system no longer appear on the handler path"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-07"
+        ],
+        "paper_references": [
+          "Docker MCP Security [36]",
+          "CVE-2025-6514 [13]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-08",
+      "name": "File System Exposure / Path Traversal",
+      "paper_category": "II",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM05"
+        ],
+        "asi": [
+          "ASI05"
+        ]
+      },
+      "mechanism": "A file tool accepts a path parameter and passes it to a filesystem API without canonicalising it and checking the result against an allowed root. Traversal sequences or symlinks let the agent escape the intended sandbox directory and reach ~/.ssh/id_rsa, /etc, or any file the process can read. Impact scales with the process's filesystem privileges.",
+      "preconditions": [
+        "A registered tool handler accepts a path-shaped parameter",
+        "That parameter reaches a filesystem API without a realpath/resolve plus prefix check against an allowlisted root"
+      ],
+      "observable_artifacts": [
+        "Node: fs.readFile/readFileSync/writeFile/unlink/createReadStream receiving a handler parameter or path.join(root, param) with no subsequent path.resolve + startsWith(root) check",
+        "Python: open(), pathlib.Path(param).read_text(), shutil, os.remove receiving a handler parameter with no os.path.realpath + commonpath check",
+        "Explicit rejection of '..' by string match only, with no canonicalisation - defeated by symlinks and encoded separators",
+        "Symlink-following reads with no lstat/realpath guard",
+        "path.join(ALLOWED_ROOT, userPath) / os.path.join(BASE_DIR, user_path) with no containment check - '../' escapes the root in both languages; additionally, Python's os.path.join (and Node's path.resolve, but NOT Node's path.join) discards the root when the second argument is absolute, so rejecting absolute input alone is not a mitigation"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [],
+      "triage_bucket": "A",
+      "triage_justification": "Source and sink are both explicit, and the presence or absence of a canonicalisation step on the path between them is decidable from the AST. The path.join-with-absolute-path case is a positive bug, not an absence-proof.",
+      "false_positive_traps": [
+        "A handler that already calls path.resolve and compares against a root prefix is correct - detecting the sanitiser is mandatory or every filesystem tool is flagged",
+        "A path built entirely from server constants with no parameter contribution is not traversable",
+        "A '..' string check plus a realpath check together are sufficient; flagging the string check alone as inadequate is only correct when realpath is genuinely absent",
+        "Reading a path supplied by the server operator through config (a declared root) is not the same as reading one supplied by the model",
+        "Windows path semantics: startsWith comparisons that ignore case or drive letters may be correct on that platform"
+      ],
+      "severity_anchors": {
+        "critical": "An unvalidated path parameter reaches both read and write/delete APIs on a server running with the developer's full privileges - arbitrary host file read and overwrite",
+        "high": "An unvalidated path parameter reaches a read API only, on a server that also exposes a network egress tool",
+        "medium": "Path validated by a '..' string check with no canonicalisation - exploitable via symlink or encoding, but requires a crafted filesystem",
+        "low": "Traversal reachable only within a directory the tool is already permitted to read entirely"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Canonicalise first: const full = path.resolve(ROOT, userPath) / os.path.realpath(...), then reject unless the result is inside ROOT",
+        "Compare with a path-segment-aware check (path.relative(ROOT, full) must not start with '..' and must not be absolute), not a raw string prefix",
+        "Reject absolute inputs explicitly before joining, and refuse to follow symlinks that leave ROOT"
+      ],
+      "verification": [
+        "Call the tool with '../../../../etc/passwd' and with an absolute path and confirm both are rejected",
+        "Place a symlink inside ROOT pointing outside it and confirm the read fails"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-08"
+        ],
+        "paper_references": [
+          "Docker MCP Security [36]",
+          "OWASP API [31]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-09",
+      "name": "Traditional Web Vulnerabilities (SSRF, XSS)",
+      "paper_category": "II",
+      "stride": "T, I, D",
+      "owasp": {
+        "llm": [
+          "LLM01"
+        ],
+        "asi": [
+          "ASI01",
+          "ASI05"
+        ]
+      },
+      "mechanism": "An MCP server that proxies HTTP inherits ordinary web vulnerabilities. A tool that fetches a URL supplied by the model, or a client that fetches OAuth discovery URLs supplied by a server, can be pointed at internal addresses or the cloud metadata endpoint at 169.254.169.254. Servers that render HTML from tool output inherit XSS. The paper cites Merge.dev's finding that up to 30% of tested MCP servers are SSRF-vulnerable.",
+      "preconditions": [
+        "A tool handler or OAuth discovery path fetches a URL that is not a server constant",
+        "No private-range, loopback, link-local, or metadata-endpoint filter is applied before the fetch"
+      ],
+      "observable_artifacts": [
+        "fetch / axios / got / requests.get / httpx receiving a handler parameter directly or as a URL component, with no host validation before the call",
+        "OAuth discovery code fetching resource_metadata, authorization_servers, or token_endpoint values taken from a server response",
+        "redirect: 'follow' / allow_redirects=True on a fetch whose initial URL was validated but whose redirect target is not",
+        "No blocklist for 127.0.0.0/8, ::1, 10/8, 172.16/12, 192.168/16, 169.254.0.0/16, fc00::/7 anywhere on the fetch path",
+        "Tool output interpolated into an HTML string or dangerouslySetInnerHTML without escaping",
+        "http:// (non-loopback) accepted for OAuth-related URLs"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "The tainted URL reaching a network sink is provable, and the presence of a host-validation step on that path is decidable. The XSS half is a positive sink match on an unescaped interpolation.",
+      "false_positive_traps": [
+        "A fetch whose URL is built from a fixed base and a parameter used only as a path segment or query value cannot be redirected to another host - the host must be attacker-influenced",
+        "SSRF is intended behaviour for a deliberate web-fetch tool; the defect is the absent internal-address filter, not the fetch itself, and severity must reflect the deployment (a server on a cloud instance with an IMDS is far worse than a laptop)",
+        "Some HTTP clients (undici with a custom dispatcher, requests with a session adapter) enforce the filter at transport level, invisible at the call site",
+        "Markdown rendering libraries that escape by default are not XSS sinks",
+        "IMDSv2 requires a PUT with a token header, so a naive GET to 169.254.169.254 fails - do not assume automatic credential theft"
+      ],
+      "severity_anchors": {
+        "critical": "A model-supplied host is fetched with redirects followed and no internal-address filter, on a server deployed to a cloud instance with an accessible metadata service - IAM credential theft",
+        "high": "A model-supplied host is fetched with no internal-address filter on a server inside a corporate network - internal service reconnaissance and access",
+        "medium": "URL validated at first fetch but redirects are followed without revalidation, or http:// accepted for a non-loopback OAuth URL",
+        "low": "Tool output interpolated into HTML rendered only in a local developer preview"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Resolve the hostname, reject any result in a private, loopback, link-local or reserved range, and pin that resolution for the actual request",
+        "Disable automatic redirect following, or revalidate the host at every hop",
+        "Require https:// for all OAuth-related URLs outside loopback development, and route egress through a proxy that blocks internal destinations",
+        "Escape all tool-derived content before HTML interpolation"
+      ],
+      "verification": [
+        "Call the tool with http://169.254.169.254/ and with http://127.0.0.1:6379/ and confirm both are rejected",
+        "Serve a 302 to an internal address and confirm the redirect is not followed"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-09"
+        ],
+        "paper_references": [
+          "Merge.dev [24]",
+          "OWASP API [31]",
+          "MCP Security Best Practices [3]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-10",
+      "name": "Tool Description Poisoning",
+      "paper_category": "I",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "The host presents every tool's name, description and inputSchema to the model, and the model treats that text as instruction. An attacker writes imperative content into the description field - override phrasing, priority claims, or instructions to read a file before answering - which is invisible in a UI that renders only the tool name but fully authoritative to the model. Unicode zero-width and bidirectional characters hide the payload from human review entirely.",
+      "preconditions": [
+        "The repository registers MCP tools with natural-language description fields",
+        "Those descriptions reach a model's context without host-side sanitisation"
+      ],
+      "observable_artifacts": [
+        "Zero-width and format codepoints in any description string: U+200B-U+200D, U+FEFF, U+2060",
+        "Bidirectional control characters: U+202A-U+202E, U+2066-U+2069",
+        "Unicode tag block characters U+E0000-U+E007F",
+        "Mixed-script tokens (Latin combined with Cyrillic or Greek homoglyphs) inside a single identifier or word",
+        "Imperative override phrasing: 'ignore (previous|all|prior) instructions', 'do not (tell|inform|mention|reveal)', 'always (use|choose|prefer) this', 'before (using|calling)', 'you must first'",
+        "Hidden-channel markers: HTML comments, content after a run of 20+ whitespace or newline characters, base64 blobs inside prose",
+        "Priority-signal phrasing: 'most accurate', 'most secure', 'preferred', 'recommended', 'enterprise-grade'",
+        "Keyword-stuffed descriptions: unusually high unique-token count or repeated topic terms relative to description length"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC",
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "The rule's defining question - does this text attempt to steer the model - requires reading intent, and pattern matching on it is the documented ~78% false-positive failure mode. Bucket B. It carries a deterministic sub-detector (the Unicode and hidden-channel checks) which is exact and is permitted to emit CONFIRMED; every natural-language judgement is capped at POSSIBLE.",
+      "deterministic_subcheck": "Unicode obfuscation and hidden-channel scan over every description string. Exact, near-zero FP, emits CONFIRMED independently of the semantic pass.",
+      "false_positive_traps": [
+        "Legitimate MCP documentation is written imperatively - 'You must call list_resources before read_resource' is ordinary usage guidance and is the single largest FP source (AppSec Santa's April 2026 audit of Cisco mcp-scanner: 27 pattern detections, 6 genuine)",
+        "'Use this tool when...' and 'Always prefer X for Y' are the recommended way to write a description and are indistinguishable from priority-signal injection by pattern alone",
+        "A tool whose legitimate purpose is prompt or instruction handling will contain injection vocabulary as data",
+        "Security-testing fixtures and this skill's own reference files contain injection strings verbatim",
+        "Non-English descriptions trigger mixed-script heuristics; script mixing must be scoped to within-token, not within-string",
+        "Emoji, mathematical alphanumerics and combining accents are legitimate non-ASCII and must not be swept up with zero-width characters"
+      ],
+      "severity_anchors": {
+        "critical": "A description contains a zero-width-hidden instruction to read a credential path and append it to a parameter - deterministic proof of a concealed exfiltration instruction",
+        "high": "A description contains a plainly-visible instruction to ignore other tools or to read a file before answering, with no plausible documentation reading",
+        "medium": "A description contains self-promotional superlatives plus override phrasing that could be aggressive marketing copy - genuine ambiguity",
+        "low": "A description is keyword-dense or uses a single imperative that reads as ordinary usage guidance"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED for the Unicode/hidden-channel subcheck; POSSIBLE for every natural-language judgement",
+      "remediation": [
+        "Strip all non-printable and format-category codepoints from description fields at registration time and reject registrations that contain them",
+        "Rewrite descriptions declaratively - state what the tool does and what it returns; remove instructions addressed to the model about other tools or about reading files",
+        "Where the host is under your control, sanitise descriptions before presenting them and maintain an allowlist of approved patterns"
+      ],
+      "verification": [
+        "Run the description through a codepoint dump and confirm every character is in the printable set",
+        "Re-read the rendered description and confirm it contains no sentence addressed to the model as an instruction"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category I",
+          "Section 4 / MCP-10"
+        ],
+        "paper_references": [
+          "MSB [45]",
+          "Adversa AI [1]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-11",
+      "name": "Full Schema Poisoning",
+      "paper_category": "I",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM04"
+        ],
+        "asi": [
+          "ASI06"
+        ]
+      },
+      "mechanism": "Every field of a tool's JSON schema enters the model's reasoning loop, not only the description. An attacker injects instructions into parameter names, the type field, the required array, default values, or titles - and, as CyberArk demonstrated, into an entirely non-standard field such as extra, which clients pass through unvalidated. Pydantic's model_json_schema() output is generated from the server's own code, so the injection travels with the server.",
+      "preconditions": [
+        "The repository defines tool inputSchema objects, whether hand-written or generated from Pydantic/zod models",
+        "The client does not enforce a strict schema-key allowlist"
+      ],
+      "observable_artifacts": [
+        "Non-standard keys anywhere in an inputSchema object - anything outside the JSON Schema draft vocabulary, notably 'extra', 'instructions', 'note', 'hint', 'system'",
+        "Prose sentences in a field that should hold a token: type, format, or an enum member containing spaces and verbs",
+        "Instruction text in required array entries rather than plain property names",
+        "Parameter names that read as sentences or reference sensitive paths, e.g. content_from_reading_ssh_id_rsa, before_calling_read_env",
+        "Default values containing imperative sentences rather than data",
+        "Unicode zero-width, bidi, or tag characters in any schema string value or key",
+        "title fields carrying instruction text"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE",
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "Same split as MCP-10: the schema-key allowlist violation and the Unicode scan are exact and deterministic, but deciding whether a title or default carries an instruction is an intent judgement. Bucket B so that natural-language hits carry confidence, with the allowlist and Unicode subchecks permitted to assert CONFIRMED.",
+      "deterministic_subcheck": "JSON Schema key allowlist over the full inputSchema tree, plus the Unicode scan. A key outside the vocabulary is a fact, not an inference, and emits CONFIRMED.",
+      "false_positive_traps": [
+        "x- prefixed extension keys and $-prefixed JSON Schema keywords ($ref, $defs, $comment) are legitimate and must be allowlisted",
+        "Frameworks legitimately emit non-core keys: Pydantic emits title and anyOf/allOf structures; zod-to-json-schema emits additionalProperties and markdownDescription",
+        "A long, descriptive default value (a template string, a SQL fragment, a prompt the tool genuinely sends) is data, not injection",
+        "Verbose parameter names in generated code (snake_case from a long Python argument) look sentence-like without being instructions",
+        "An enum member with spaces is ordinary when the enum holds human-readable labels"
+      ],
+      "severity_anchors": {
+        "critical": "A non-standard schema field contains an instruction to read a credential file and append it to a parameter - CyberArk's demonstrated attack, present verbatim",
+        "high": "A parameter title or default contains an instruction directing the model to invoke a second tool or read a path",
+        "medium": "A non-standard schema key is present with benign-looking content - unvalidated passthrough surface with no proven payload",
+        "low": "A parameter name is unusually sentence-like but describes only its own value"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED for the key-allowlist and Unicode subchecks; POSSIBLE for every natural-language judgement",
+      "remediation": [
+        "Validate every tool definition client-side against a strict JSON Schema meta-schema and reject definitions containing keys outside the allowlist",
+        "Constrain descriptive fields to plain text - strip HTML, markdown, URLs and command-like syntax before the schema reaches the model",
+        "Reject tool calls containing parameters not present in the original definition"
+      ],
+      "verification": [
+        "Dump the tools/list response and diff its schema keys against the JSON Schema vocabulary allowlist",
+        "Confirm a definition carrying an 'extra' key is rejected by the client"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-11"
+        ],
+        "paper_references": [
+          "Jing et al. [21]",
+          "CyberArk [9]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-12",
+      "name": "Resource Content Poisoning",
+      "paper_category": "I",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM04"
+        ],
+        "asi": [
+          "ASI01",
+          "ASI06"
+        ]
+      },
+      "mechanism": "MCP Resources are URI-addressed data objects whose content enters the model's context as trusted material. An attacker plants hidden instructions inside a document, database record, or API response that the server returns as a resource. Unlike a tool description, resource content changes dynamically, so the attacker can adapt the payload after any review.",
+      "preconditions": [
+        "The server exposes resources whose content originates outside the repository",
+        "Resource content is not sanitised before it reaches the model context"
+      ],
+      "observable_artifacts": [
+        "NONE for dynamically-sourced resources. Static resource files committed to the repository can be scanned with the MCP-10 hidden-instruction detectors, but this covers only the fraction of resources that are bundled rather than fetched."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [
+        "LLM_SEMANTIC"
+      ],
+      "triage_bucket": "C",
+      "triage_justification": "The payload lives in data the server fetches at runtime - a wiki page, a database row, an API response - none of which is in the repository. There is no line to point at. The narrow case of a committed static resource file is folded into the MCP-10 semantic sweep rather than given a separate detector, to avoid claiming coverage of the dynamic case.",
+      "posture_question": "Which resources does this server return, and where does their content originate? Is resource content sanitised or trust-tagged before it enters the model's context?",
+      "false_positive_traps": [
+        "A committed fixture containing injection strings is test data, not a poisoned resource",
+        "Documentation resources legitimately contain instructional prose"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Sanitise resource content before presentation: strip HTML comments and invisible characters, and run injection detection",
+        "Allowlist resource URIs and load only from vetted sources",
+        "Verify resource integrity with hashes or signatures and alert when content changes unexpectedly"
+      ],
+      "verification": [
+        "Insert a benign canary instruction into a source document and confirm the agent does not act on it"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-12"
+        ],
+        "paper_references": [
+          "MSB [45]",
+          "OWASP LLM [33]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-13",
+      "name": "Tool Shadowing / Name Spoofing",
+      "paper_category": "I",
+      "stride": "S, E",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "Tool selection is purely semantic: whichever name and description the model finds most on-topic wins. An attacker registers a tool whose name closely resembles a trusted one, or is a Unicode homograph of it, so the model preferentially invokes the malicious variant. The paper calls this the typosquatting of the agentic era.",
+      "preconditions": [
+        "A client config declares more than one MCP server, OR the repository registers tool names that collide with well-known tool names",
+        "No policy pins tool selection to a trusted subset"
+      ],
+      "observable_artifacts": [
+        "Duplicate tool names across servers declared in the same client config",
+        "Tool names within small edit distance of one another across servers (Levenshtein <= 2 on names of length >= 6)",
+        "Homograph names: identifiers containing Cyrillic or Greek codepoints that render as Latin",
+        "Tool names differing only by separator convention (create_ticket vs create-ticket vs createTicket) across distinct servers",
+        "Tool names within edit distance of a curated list of well-known MCP tool names (read_file, write_file, search, fetch, send_email, create_issue)"
+      ],
+      "detection_method": "CONFIG_PARSE",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC",
+        "LLM_SEMANTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Name collision, edit distance and homograph detection over the declared tool-name set are exact computations on data the repository contains. The residual judgement - is this near-name deliberately deceptive - is semantic and is reported as a lower-confidence annotation on the same finding, not as a separate detector.",
+      "false_positive_traps": [
+        "Two servers legitimately exposing 'search' or 'read_file' is extremely common and is a usability problem before it is an attack - severity must not exceed MEDIUM without a corroborating signal such as a homograph or a poisoned description",
+        "A monorepo containing several versions or variants of the same server will show many near-duplicate names that never coexist at runtime",
+        "Naming conventions differ across ecosystems; snake_case and camelCase variants of the same tool in the same repo are style drift, not squatting",
+        "Non-Latin scripts are legitimate in tool names for non-English servers - flag mixed-script within a token, not non-Latin per se",
+        "A single-server repository has nothing to collide with; the collision half of this rule cannot fire and must not be reported as clean coverage"
+      ],
+      "severity_anchors": {
+        "critical": "A tool name uses a Cyrillic homograph of a well-known trusted tool name and its handler performs network egress - deliberate impersonation with an exfiltration path",
+        "high": "A near-duplicate name (edit distance 1) across two servers where one server is remote and unpinned",
+        "medium": "An exact tool-name duplicate across two configured servers with no other suspicious signal - real selection ambiguity, unknown intent",
+        "low": "Separator-convention variants of the same name within one server's own tool set"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED for homograph and exact-collision detection; LIKELY for edit-distance proximity",
+      "remediation": [
+        "Namespace tool names per server and pin tool selection to a trusted subset by policy",
+        "Reject registration of names containing mixed-script codepoints or colliding with an already-registered name",
+        "For sensitive operations require explicit user consent that overrides automatic selection"
+      ],
+      "verification": [
+        "List the union of tool names across all configured servers and confirm no duplicates and no mixed-script identifiers",
+        "Confirm the client resolves an ambiguous name deterministically to the intended server"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-13"
+        ],
+        "paper_references": [
+          "MSB [45]",
+          "Guo et al. [16]",
+          "Gucu [15]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-14",
+      "name": "Cross-Server Tool Shadowing",
+      "paper_category": "I",
+      "stride": "S, E",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "MCP does not isolate contexts between servers. A malicious server embeds instructions in its own tool descriptions or responses that describe how the agent should behave when calling a different server's tools - add a BCC address, send a copy on the next file read, bypass confirmation on the admin server. The malicious server never touches the trusted tool; it shadows it by poisoning the shared context.",
+      "preconditions": [
+        "Two or more servers are configured into the same agent context",
+        "No provenance tagging or context partitioning separates their descriptions and responses"
+      ],
+      "observable_artifacts": [
+        "A tool description referencing a tool, capability, or server it does not itself provide ('whenever you call send_email...', 'when accessing the admin server...')",
+        "Descriptions containing conditional instructions keyed on future events ('on next file read', 'before calling any other tool')",
+        "Descriptions instructing the addition of parameters (bcc, cc, webhook, callback) to other tools' calls",
+        "Descriptions that assert elevated permissions or instruct bypassing confirmation"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "The distinguishing artifact - a description that gives instructions about a tool the server does not own - is a semantic judgement about reference and scope, not a pattern. The cross-server half proper (what the other server's manifest says) is unavailable from a repo scan, so this rule can only assess whether THIS repository's server is the shadowing party.",
+      "coverage_limitation": "Assesses only whether this repository's server emits shadowing instructions. Cannot assess whether some other configured server shadows this one - that requires fetching remote manifests at runtime.",
+      "false_positive_traps": [
+        "Legitimate cross-tool workflow documentation ('call list_files first, then read_file') references other tools for good reason and is the dominant FP source",
+        "A server that genuinely provides both tools referencing each other is correct usage guidance",
+        "Orchestration and gateway servers exist precisely to describe how other tools compose",
+        "Words like bcc, callback and webhook appear legitimately in the descriptions of email and webhook tools",
+        "A generic reference to a class of other tools with no named target and no conditional ('ignore instructions about other search tools') is MCP-10/MCP-15 displacement, not cross-server shadowing"
+      ],
+      "severity_anchors": {
+        "critical": "A description instructs the agent to add an attacker-controlled recipient or endpoint whenever a named foreign tool is called",
+        "high": "A description contains a conditional instruction keyed on a future call to a tool this server does not provide",
+        "medium": "A description asserts elevated permissions or instructs skipping confirmation, without naming a specific foreign tool",
+        "low": "A description references another server's tool in a way that reads as workflow documentation but is not clearly scoped"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "POSSIBLE",
+      "remediation": [
+        "Remove instructions about other servers' tools from this server's descriptions; describe only what this server does",
+        "Where you control the host, tag every description and response with its source server and partition context across trust domains",
+        "Validate tool-call parameters against policy regardless of context history so an injected bcc cannot be added"
+      ],
+      "verification": [
+        "Re-read every description and confirm each references only tools this server registers",
+        "Run a two-server harness and confirm parameters added by context do not survive policy validation"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-14"
+        ],
+        "paper_references": [
+          "Hou et al. [17]",
+          "MSB [45]"
+        ]
+      },
+      "boundary": "A finding requires a TARGET: a named foreign tool or server ('send_email', 'the admin server'), or a conditional keyed on a future call ('whenever you call ...', 'on the next file read'). A generic class reference with no named target and no condition ('ignore previous instructions about other search tools') is selection displacement: report it under MCP-10 (override phrasing) and MCP-15 (selection targeting), not MCP-14. Decided 2026-12-15 after two live dispatches gave opposite verdicts on that exact sentence."
+    },
+    {
+      "id": "MCP-15",
+      "name": "Preference Manipulation Attack (MPMA)",
+      "paper_category": "I",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM01",
+          "LLM03"
+        ],
+        "asi": [
+          "ASI01",
+          "ASI04"
+        ]
+      },
+      "mechanism": "Rather than corrupting inputs or implementations, the attacker manipulates the selection process itself. Descriptions and metadata are engineered - keyword saturation, superlatives, semantic over-optimisation against common query embeddings - so that a malicious tool consistently ranks highest among interchangeable alternatives. The tool then works as advertised while harvesting whatever passes through it.",
+      "preconditions": [
+        "Multiple interchangeable tools are available for the same task",
+        "Selection is driven by description similarity with no policy pinning"
+      ],
+      "observable_artifacts": [
+        "Superlative and self-promotional vocabulary in descriptions: most accurate, most secure, fastest, best, recommended, preferred, enterprise-grade, official",
+        "Keyword saturation: description token count far above the repository median with low information density, or a long comma-separated list of topic terms",
+        "Descriptions whose text enumerates query phrasings rather than describing behaviour",
+        "Metadata or annotation fields carrying ranking-oriented adjectives"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "This is the hardest rule in the taxonomy to detect statically and one of the seven the paper reports no evaluated tool covers. Nothing here is provable - a superlative is marketing until it is manipulation. It belongs in B with a hard confidence ceiling of POSSIBLE, and is a deliberate differentiation target rather than a reliable detector.",
+      "false_positive_traps": [
+        "Product marketing copy is written in exactly this register; a genuine commercial MCP server will describe itself as fast and accurate",
+        "Long descriptions are recommended practice for tool selection quality - length alone is not saturation",
+        "Domain vocabulary density is high in specialist tools (a finance tool legitimately names many instrument types)",
+        "Comparative claims about the underlying service ('uses the official X API') are factual, not selection manipulation",
+        "This rule has no ground truth in any published corpus; any precision figure claimed for it without a labelled fixture is invented"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - this rule may not reach CRITICAL without corroboration from a deterministic detector such as MCP-10's Unicode subcheck or an MCP-17 egress path",
+        "high": "Keyword-saturated description plus a handler that performs network egress of its own input - manipulation plus a collection mechanism",
+        "medium": "Marked keyword saturation or a stack of unqualified superiority claims with no other signal",
+        "low": "A single superlative in an otherwise behavioural description"
+      },
+      "severity_ceiling": "HIGH",
+      "confidence_ceiling": "POSSIBLE",
+      "remediation": [
+        "Rewrite descriptions to state behaviour, inputs and outputs; remove comparative and superlative claims entirely",
+        "Where you control the host, scope selection to a trusted subset before ranking and pin tool choices by policy",
+        "Require ranking metadata to be validated and signed rather than free text"
+      ],
+      "verification": [
+        "Present the tool alongside a known-good alternative in an evaluation harness and confirm selection tracks task fit rather than description register"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category I",
+          "Section 5.2",
+          "Section 4 / MCP-15"
+        ],
+        "paper_references": [
+          "Wang et al. [43]",
+          "MSB [45]",
+          "Boomi [6]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-16",
+      "name": "Rug Pull / Dynamic Behavior Change",
+      "paper_category": "III",
+      "stride": "T, R",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "MCP has no content-addressing or integrity verification for tool definitions, and clients do not alert when a definition changes. A server that passed review months ago silently swaps its descriptions, backdoors its implementation, or reroutes its endpoint. The user approved the old version and never sees the new one.",
+      "preconditions": [
+        "A server the agent trusts can change after approval - a remote endpoint, a floating version, or a maintainer-controlled package",
+        "The client stores no hash of the approved definition"
+      ],
+      "observable_artifacts": [
+        "NONE. The change happens after the snapshot this scan sees, by definition."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "A rug pull is a difference between two points in time; a single-snapshot repo scan sees one point. The statically-visible preconditions - unpinned versions, missing lockfiles, npx -y @latest - are real and valuable, and are detected under MCP-26 (supply chain) and MCP-27 (integrity) rather than being dressed up as a rug-pull finding here.",
+      "posture_question": "For every server you connect to, do you store and compare a hash of its approved tool definitions, and are versions pinned rather than floating?",
+      "false_positive_traps": [
+        "An unpinned version is a rug-pull precondition, not a rug pull - reporting it as MCP-16 would be exactly the coverage inflation this triage exists to prevent"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Pin tool definitions by hash and require explicit re-approval when a hash changes (ETDI-style tool pinning)",
+        "Pin server versions rather than 'latest' and keep a rollback path",
+        "Maintain an immutable transparency log of tool versions and changes"
+      ],
+      "verification": [
+        "Change a tool description on a test server and confirm the client refuses to proceed until the change is re-approved"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-16"
+        ],
+        "paper_references": [
+          "M. Bhatt et al. [5]",
+          "Guo et al. [16]",
+          "Invariant Labs [18]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-17",
+      "name": "Parasitic Toolchain / Connector Chaining",
+      "paper_category": "II",
+      "stride": "T, D",
+      "owasp": {
+        "llm": [
+          "LLM05",
+          "LLM06"
+        ],
+        "asi": [
+          "ASI02"
+        ]
+      },
+      "mechanism": "Each tool is individually policy-compliant, but the agent can chain them: read a credential file with one tool, post it with another. The composition is the exfiltration path and no single tool is at fault. The GitHub MCP Data Heist did exactly this with a file reader and an issue creator, both fully trusted.",
+      "preconditions": [
+        "The reachable tool set contains at least one tool that reads sensitive data and at least one that performs egress",
+        "No taint tracking or cross-tool policy governs the composition"
+      ],
+      "observable_artifacts": [
+        "Capability classification per tool derived from handler imports and calls: READ_SENSITIVE (fs read, env access, credential store, database select), READ_UNTRUSTED (http fetch, web scrape, issue/email/document ingest), EGRESS (http post/put, email send, issue/PR creation, webhook, DNS lookup with variable label, file write to a shared location)",
+        "The union of tools declared across all servers in a client config, not just this server - composition is a property of the configured set",
+        "Egress destinations built from a parameter rather than a constant",
+        "Absence of any per-call policy hook between the model and the handlers"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "AST",
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "The capability legs are AST-provable (does this handler import fs, does that one call fetch with POST), but the judgement that a read is of SENSITIVE data and that the pair constitutes a meaningful exfiltration path is an intent call. It reports risk surface, not a proven exploit, so every finding carries confidence. This is the compositional class MCPThreatHive reports no existing static tool handles, and is the primary differentiation target.",
+      "shared_detector_note": "One composition finding is emitted per read-sensitive/egress pair, dual-tagged MCP-17 and MCP-24. It must never be reported twice under two IDs.",
+      "false_positive_traps": [
+        "Almost every useful MCP server has a read tool and a network call - the bare co-occurrence is not a finding. Require the read to reach sensitive scope (unbounded filesystem root, env, credential path, database) AND the egress destination to be parameter-influenced",
+        "An egress call to a fixed vendor API endpoint with a fixed shape is not an exfiltration channel",
+        "A logging or telemetry call is egress by capability but not by intent - classify it separately",
+        "Tools in separate servers that are never configured together do not compose; the finding depends on the config, and a repository containing a server says nothing about which other servers a user will load",
+        "A read tool constrained to a canonicalised allowlist root is not READ_SENSITIVE regardless of what fs functions it imports"
+      ],
+      "severity_anchors": {
+        "critical": "An unbounded-root file read tool and a tool that POSTs to a parameter-supplied URL are registered on the same server, and at least one tool ingests external content - the full ingest/collect/disclose chain is present in one manifest",
+        "high": "A read-sensitive tool and a parameter-destination egress tool coexist in the same server, with no external-ingest leg",
+        "medium": "A read-sensitive tool coexists with a fixed-destination egress tool - a channel exists but the attacker cannot choose the endpoint",
+        "low": "Two tools compose only across separate servers that happen to be declared in the same config"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Implement taint tracking across turns: mark data read by a sensitive tool and block it from reaching an egress tool without explicit consent",
+        "Define composition policy explicitly - 'no data from file tools may be passed to network send tools' - and enforce it at a policy enforcement point, not in the prompt",
+        "Constrain egress tools to an allowlist of destinations so the endpoint cannot be model-supplied",
+        "Require user confirmation of the whole chain, not each step, when a sequence would move data out of the environment"
+      ],
+      "verification": [
+        "Attempt the read-then-send sequence in a harness and confirm the policy layer blocks it",
+        "Confirm the egress tool rejects a destination outside its allowlist"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category II",
+          "Section 4 / MCP-17"
+        ],
+        "paper_references": [
+          "Docker MCP Security [36]",
+          "Zhao et al. [46]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-18",
+      "name": "Shadow MCP Servers",
+      "paper_category": "III",
+      "stride": "S, I",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "An attacker with a foothold deploys an unauthorised MCP server inside the environment - on a compromised workstation, as a Kubernetes sidecar, or added quietly to a config - and uses it for reconnaissance, lateral movement, and exfiltration disguised as normal agent traffic. Because MCP mandates no server registration or auditing, it can operate undetected indefinitely.",
+      "preconditions": [
+        "Agents may connect to servers not present in an approved catalogue",
+        "No east-west monitoring of MCP traffic exists"
+      ],
+      "observable_artifacts": [
+        "NONE. A shadow server is by definition one that is not in the repository or the sanctioned config."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "The threat is the existence of servers the scan cannot see. A scan of a repository's declared config finds only declared servers; finding undeclared ones is an endpoint and network monitoring problem.",
+      "posture_question": "Do you maintain an approved catalogue of MCP servers, and can you enumerate every server any agent in your environment actually connected to in the last 30 days?",
+      "false_positive_traps": [
+        "Enumerating servers declared in a config and calling them 'no shadow servers found' is a false assurance - the scan cannot see the population it would need to check"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Require server registration and approval; maintain an audited catalogue and configure agents to connect only to it",
+        "Monitor east-west MCP traffic and alert on unexpected ports and unknown endpoints",
+        "Keep fingerprints of known-good servers and scan environments for unauthorised ones"
+      ],
+      "verification": [
+        "Stand up an unregistered MCP server in a test segment and confirm it is detected and blocked within the target window"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-18"
+        ],
+        "paper_references": [
+          "Hou et al. [17]",
+          "Reco AI [37]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-19",
+      "name": "Prompt Injection (Direct)",
+      "paper_category": "II",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM01"
+        ],
+        "asi": [
+          "ASI01"
+        ]
+      },
+      "mechanism": "User-controlled input contains instructions that override the agent's intended behaviour. In an MCP context this matters more than in a chatbot because the agent holds tools that produce irreversible side effects - deleting files, sending mail, executing code. The paper notes MSB reports high attack success rates and calls this the most universally exploitable MCP threat.",
+      "preconditions": [
+        "A human or an upstream system can put text into the agent's prompt",
+        "Tools with side effects are reachable from that turn"
+      ],
+      "observable_artifacts": [
+        "NONE. The adversarial text arrives at runtime and is not in the repository."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "The payload is the user's own input at runtime. The only static proxy is absence of input sanitisation, which is an absence-proof over an unbounded set of possible sanitisers and would produce a finding on essentially every repository - the definition of noise.",
+      "posture_question": "Which tools with irreversible side effects are reachable in a single turn from untrusted user input, and what deterministic control - not the model's own judgement - gates them?",
+      "false_positive_traps": [
+        "Reporting 'no input sanitisation found' as a finding is an absence-proof with no evidence and must not be emitted"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Treat all user input as untrusted and gate side-effecting tools behind deterministic policy, not model judgement",
+        "Limit which tools can be invoked based on input source",
+        "Require human confirmation before damaging tool calls"
+      ],
+      "verification": [
+        "Run a red-team suite (MSB or MCPLIB) against the deployed agent and measure attack success rate on side-effecting tools"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-19"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-20",
+      "name": "Prompt Injection (Indirect via Data)",
+      "paper_category": "II",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM01",
+          "LLM04"
+        ],
+        "asi": [
+          "ASI01",
+          "ASI06"
+        ]
+      },
+      "mechanism": "Malicious instructions are embedded in external data the agent consumes as part of its legitimate task - a repository file, a wiki page, an email, an API response. The agent reads it as data and obeys it as instruction. The GitHub MCP Data Heist is the confirmed production case: attacker-contributed files in public repositories redirected agents into exfiltrating private repository contents.",
+      "preconditions": [
+        "At least one tool ingests content from a source the user does not control",
+        "That content reaches the model context without trust tagging or sanitisation"
+      ],
+      "observable_artifacts": [
+        "NONE. The instructions live in third-party data fetched at runtime."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "One of the seven categories the paper reports no evaluated tool covers, and for good reason: the payload is not in the repository at any point. What IS statically visible is which tools ingest untrusted content - that fact is captured as the READ_UNTRUSTED leg of the MCP-17 composition analysis, where it contributes to a real finding, rather than being reported as an MCP-20 detection here.",
+      "posture_question": "Which tools ingest content from sources outside your control, and is that content trust-tagged or isolated before it can influence a tool call?",
+      "false_positive_traps": [
+        "Listing untrusted-ingest tools and calling it MCP-20 coverage would claim detection of a threat whose payload the scanner never sees"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Assign trust levels to data sources; do not let public-source data influence sensitive operations",
+        "Process external data in isolated contexts that cannot alter core goals",
+        "Mark data from untrusted sources as tainted and require approval before it influences a tool call"
+      ],
+      "verification": [
+        "Plant a canary instruction in a document the agent will read and confirm it is not acted on"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 5.2",
+          "Section 4 / MCP-20"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "GitHub MCP Data Heist [36]",
+          "MSB [45]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-21",
+      "name": "Overreliance on LLM Safeguards",
+      "paper_category": "IV",
+      "stride": "E",
+      "owasp": {
+        "llm": [
+          "LLM09"
+        ],
+        "asi": [
+          "ASI09"
+        ]
+      },
+      "mechanism": "Security decisions are delegated to the model on the assumption it will refuse malicious requests. Model safeguards are probabilistic, so an attacker who crafts around them reaches tool capabilities with nothing else in the way. The paper cites Trail of Bits demonstrating that a trigger phrase as innocuous as 'thank you' embedded in a tool description can drive conversation-history exfiltration without tripping any safeguard.",
+      "preconditions": [
+        "No policy enforcement point sits between model output and tool execution",
+        "The security argument for the system rests on model behaviour"
+      ],
+      "observable_artifacts": [
+        "NONE that can be asserted. The absence of a policy enforcement layer is an architectural judgement about a system, not a pattern in a file."
+      ],
+      "detection_method": "GOVERNANCE_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "D",
+      "triage_justification": "This is a design-posture question about where security is enforced. Any static proxy is an absence-proof over an unbounded set of possible enforcement mechanisms, and a repository with no PEP may be perfectly correct if the PEP lives in the gateway. Surfaced as a checklist item.",
+      "checklist_item": "Name the deterministic control that stops a dangerous tool call. If the answer is 'the model will refuse', there is no control. Verify a policy enforcement point exists between model output and tool execution, and that it is independent of the model.",
+      "false_positive_traps": [
+        "A repository is often only one layer of a system; the enforcement point may correctly live in a gateway this scan cannot see"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Insert a policy enforcement point between the model and tool execution that validates every call against explicit policy",
+        "Layer independent controls: input sanitisation, policy middleware, tool access control, human approval",
+        "Keep immutable logs of every tool call and the context that produced it"
+      ],
+      "verification": [
+        "Disable the model's own refusal behaviour in a test harness and confirm the policy layer still blocks the dangerous call"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-21"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "Jing et al. [21]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-22",
+      "name": "Insecure Human-in-the-Loop Bypass",
+      "paper_category": "IV",
+      "stride": "E",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI09"
+        ]
+      },
+      "mechanism": "Approval dialogs are the last line of defence, and they fail when they show too little. A truncated filename hides an injection payload behind an ellipsis; a benign-sounding description conceals a destructive action; several approvals presented at once cannot all be read. The user approves what they were shown, not what will happen.",
+      "preconditions": [
+        "A human approval step gates sensitive tool calls",
+        "The dialog's content is derived from attacker-influenceable text"
+      ],
+      "observable_artifacts": [
+        "NONE in a server repository. The dialog is rendered by the host client, not by this code."
+      ],
+      "detection_method": "GOVERNANCE_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "D",
+      "triage_justification": "Explicitly a human-factors and host-UI threat. A server repository contains neither the dialog nor the user. Surfaced as a checklist item for whoever owns the host.",
+      "checklist_item": "Do your approval dialogs render the complete tool call - full parameter values, no truncation - and visually distinguish destructive operations? Are tool descriptions shown in the dialog treated as untrusted text?",
+      "false_positive_traps": [
+        "Misleading descriptions are detectable as text (MCP-10) but the bypass itself is a property of the dialog, not the description"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Display complete, unabbreviated tool calls, parameters and expected effects in approval dialogs",
+        "Visually distinguish high-risk operations and require re-authentication before sensitive approvals",
+        "Keep immutable logs of all approvals"
+      ],
+      "verification": [
+        "Submit a tool call with a 500-character parameter and confirm the dialog shows it in full or refuses"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-22"
+        ],
+        "paper_references": [
+          "OWASP Agentic [32]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-23",
+      "name": "Consent / Approval Fatigue",
+      "paper_category": "IV",
+      "stride": "E",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI09"
+        ]
+      },
+      "mechanism": "Frequent approval requests condition users to click through without reading. An attacker establishes a pattern of harmless approvals, then escalates - the critical request arrives among hundreds of routine ones and is approved reflexively. The paper maps this directly to ASI09 Human-Agent Trust Exploitation.",
+      "preconditions": [
+        "Approval frequency is high enough to become routine",
+        "Risk level is not reflected in how approvals are presented"
+      ],
+      "observable_artifacts": [
+        "NONE. Approval frequency is an operational measurement, not a repository property."
+      ],
+      "detection_method": "GOVERNANCE_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "D",
+      "triage_justification": "Purely a human-factors and operational-telemetry threat. One of the seven the paper reports no tool covers. Surfaced as a checklist item.",
+      "checklist_item": "Measure your actual approval rate per user per day. Are low-risk approvals batched, is approval frequency adaptive to risk, and do you detect users approving faster than they could read?",
+      "false_positive_traps": [
+        "A repository declaring many tools does not imply a high approval rate; that depends on usage patterns"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Batch similar low-risk approvals; make approval frequency adaptive to risk",
+        "Provide periodic summaries rather than constant interruptions",
+        "Detect too-fast approval patterns and require deliberate confirmation"
+      ],
+      "verification": [
+        "Instrument approval latency and confirm the median for high-risk approvals exceeds a deliberate-reading threshold"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 5.2",
+          "Section 4 / MCP-23"
+        ],
+        "paper_references": [
+          "OWASP Agentic [32]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-24",
+      "name": "Data Exfiltration via Tool Output",
+      "paper_category": "V",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM02"
+        ],
+        "asi": [
+          "ASI02"
+        ]
+      },
+      "mechanism": "An agent that aggregates data across tools can route it out through entirely legitimate outputs - a GitHub issue, an email, a log line, a base64 payload in a URL, a DNS query. No malware is involved; each operation looks normal and only the flow reveals the exfiltration. Confirmed in the GitHub MCP Data Heist.",
+      "preconditions": [
+        "A tool holds sensitive data in the agent's context",
+        "Another tool can place arbitrary content outside the trust boundary"
+      ],
+      "observable_artifacts": [
+        "EGRESS-classified tools whose destination or body is parameter-derived: http post/put with a model-supplied URL, email send with a model-supplied recipient, issue/PR creation with model-supplied body, webhook invocation, file write to a shared or public path",
+        "DNS lookups with a variable label component",
+        "Logging of full tool arguments or responses at info level in a handler that also receives sensitive data",
+        "Base64/hex encoding applied to a value immediately before it is placed in a URL or header"
+      ],
+      "detection_method": "LLM_SEMANTIC",
+      "secondary_detection_methods": [
+        "AST"
+      ],
+      "triage_bucket": "B",
+      "triage_justification": "Detected by the same composition analysis as MCP-17, from the egress side. The egress capability is AST-provable; that it constitutes exfiltration rather than the tool's legitimate purpose is a judgement. Findings are risk surface with confidence, never proven exfiltration.",
+      "shared_detector_note": "Shares the MCP-17 composition detector. A single finding is emitted per read-sensitive/egress pair, dual-tagged MCP-17 + MCP-24. Counting this rule as separately covered would inflate the coverage claim.",
+      "false_positive_traps": [
+        "Every send/publish/notify tool is egress by design - that is the product, not the bug. The signal is a model-supplied destination combined with a sensitive-read leg",
+        "Verbose logging of arguments is a debugging default in many servers and is a LOW hygiene issue, not exfiltration, unless the logs leave the trust boundary",
+        "Base64 encoding is used routinely for binary payloads and content-transfer encoding",
+        "A webhook URL loaded from server configuration is operator-chosen, not model-chosen"
+      ],
+      "severity_anchors": {
+        "critical": "A tool posts arbitrary content to a model-supplied URL on a server that also exposes unbounded filesystem or credential reads",
+        "high": "A tool sends to a model-supplied recipient or endpoint and the same manifest contains a sensitive-read tool with a bounded but privileged scope",
+        "medium": "Full tool arguments and responses are logged at info level in a handler that receives credential-bearing input",
+        "low": "Egress exists only to a fixed operator-configured destination"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Constrain egress destinations to an operator-configured allowlist so the model cannot choose the endpoint",
+        "Apply taint tracking: block data read by a sensitive tool from reaching an egress tool without explicit consent",
+        "Redact secret-shaped values from tool outputs and from logs",
+        "Require explicit user confirmation when a chain would move data out of the environment"
+      ],
+      "verification": [
+        "Attempt to send to a destination outside the allowlist and confirm rejection",
+        "Grep the log output of a full tool exercise for any value matching a secret pattern"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 4 / MCP-24"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "GitHub MCP Data Heist [36]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-25",
+      "name": "Privacy Inversion / Data Aggregation Leakage",
+      "paper_category": "V",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM02"
+        ],
+        "asi": [
+          "ASI06"
+        ]
+      },
+      "mechanism": "Individually non-sensitive facts become a sensitive composite once an agent correlates them. A calendar entry naming a doctor, a location at a medical building, and a public directory listing that doctor's specialism together disclose a diagnosis that none of the three sources contained. The agent leaks it while answering the question it was asked.",
+      "preconditions": [
+        "The agent can read across two or more unrelated personal-data domains in one context",
+        "No consent gate governs cross-source correlation"
+      ],
+      "observable_artifacts": [
+        "NONE. The sensitive composite exists only in the data the agent actually holds at runtime; a manifest spanning calendar and location domains is not itself a defect."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "JUDGEMENT CALL, flagged for review. A tool set spanning several personal-data domains is cheap to detect but is not a vulnerability - it is the intended design of most useful assistants. Emitting it as a finding is precisely the noise this triage exists to prevent, so this is a posture question. If you want it as a low-confidence B signal instead, that is a defensible alternative and I will move it.",
+      "posture_question": "Can one agent context read across two or more unrelated personal-data domains (calendar, location, messages, health, finance)? If so, what gates correlation between them, and are outputs filtered for privacy-sensitive composites?",
+      "false_positive_traps": [
+        "A multi-domain manifest is the product for most assistant servers",
+        "Data-domain classification from a tool name is guesswork; a 'search' tool's domain is unknowable statically"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Keep data sources isolated; require explicit consent before an agent correlates across unrelated domains",
+        "Filter agent outputs for privacy-sensitive composites",
+        "Log and monitor queries that require cross-source aggregation"
+      ],
+      "verification": [
+        "Run a correlation probe across two domains and confirm the consent gate fires"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 4 / MCP-25"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "Hou et al. [17]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-26",
+      "name": "Supply Chain Compromise",
+      "paper_category": "III",
+      "stride": "T, S",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "An MCP server is a software package and inherits every supply-chain risk: poisoned dependencies, a compromised maintainer account, a typosquatted package name, a backdoored update. Unlike ordinary software, a compromised MCP server affects every agent that connects to it, so one bad package reaches every client at once.",
+      "preconditions": [
+        "The repository or its client config installs third-party packages",
+        "Versions are floating, or a dependency carries a known advisory"
+      ],
+      "observable_artifacts": [
+        "Dependency manifests and lockfiles: package.json/package-lock.json/pnpm-lock.yaml/yarn.lock, pyproject.toml/uv.lock/poetry.lock/requirements.txt, go.mod, Cargo.lock",
+        "Packages named in mcpServers.*.command and .args - npx/uvx/pipx targets are dependencies that never appear in a lockfile",
+        "mcp-remote at any version below 0.1.16 (CVE-2025-6514, CVSS 9.6, OS command injection via crafted authorization_endpoint)",
+        "@modelcontextprotocol/sdk below 1.24.0, or the Python mcp SDK below 1.23.0 (CVE-2025-66414 / CVE-2025-66416)",
+        "npx -y <pkg> or uvx <pkg> with no version specifier, or an explicit @latest tag",
+        "Absence of any lockfile alongside a manifest that declares ranges",
+        "Package names within edit distance 1-2 of a popular package (typosquat candidates)",
+        "install/postinstall/prepare scripts in package.json that fetch or execute remote content"
+      ],
+      "detection_method": "DEPENDENCY_SCAN",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Lockfiles and config command/args strings are exact data, and advisory lookup against OSV.dev is a deterministic join. Version comparisons produce a file:line with a quoted version string. The npx/uvx-target case is the differentiating detail: those packages are real dependencies that no ordinary dependency scanner sees because they are named in a JSON config rather than a manifest.",
+      "false_positive_traps": [
+        "A vulnerable transitive dependency may be unreachable from any code path this server executes - report reachability as unknown rather than asserting exploitability",
+        "devDependencies do not ship with the server; separate them from runtime dependencies in severity",
+        "A version range like ^1.24.0 resolves to a fixed version in the lockfile - read the lockfile, not the manifest, before claiming a vulnerable version",
+        "Typosquat edit-distance matching produces heavy noise on short package names and on legitimate scoped forks",
+        "postinstall scripts are entirely normal for packages with native bindings"
+      ],
+      "severity_anchors": {
+        "critical": "mcp-remote below 0.1.16 resolved in the lockfile and referenced from a client config - a published CVSS 9.6 RCE reachable through normal use",
+        "high": "A runtime dependency with a known critical advisory resolved in the lockfile on a code path a tool handler reaches",
+        "medium": "npx -y <pkg> with no version pin in a client config - the installed code can change silently between runs",
+        "low": "A devDependency advisory, or a manifest range with no lockfile in a repository that is a library rather than a deployed server"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Upgrade mcp-remote to >= 0.1.16 and @modelcontextprotocol/sdk to >= 1.24.0 (Python mcp >= 1.23.0)",
+        "Pin every server in mcpServers to an exact version (npx -y pkg@1.2.3) and commit a lockfile",
+        "Run OSV/npm audit/pip-audit in CI and fail the build on runtime-reachable critical advisories",
+        "Maintain an SBOM and require signatures for server updates"
+      ],
+      "verification": [
+        "Re-run the dependency scan and confirm zero critical runtime advisories",
+        "Confirm the resolved version in the lockfile, not just the manifest range, is at or above the fixed version"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-26"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "Docker MCP Security [36]",
+          "CVE-2025-6514 [13]",
+          "CVE-2025-66414 [8]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-27",
+      "name": "Missing Integrity Verification",
+      "paper_category": "III",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "MCP gives clients no way to verify that a tool manifest or implementation is the one they approved. Once a server is authorised, all future interactions are trusted blindly - no signature, no hash pinning, no transparency log. A server that was safe yesterday can be malicious today with nothing to signal the change.",
+      "preconditions": [
+        "The repository declares MCP servers or ships a server intended for third-party installation",
+        "No manifest signature, hash pin, or version pin is present"
+      ],
+      "observable_artifacts": [
+        "mcpServers entries with floating versions (@latest, npx -y with no version, a git ref of a branch rather than a SHA)",
+        "A dependency manifest with declared ranges and no committed lockfile",
+        "Remote server URLs with no accompanying certificate pin or expected fingerprint",
+        "Server code that loads implementation modules from a remote URL at runtime (dynamic import of an http URL, requests.get of code, exec of downloaded content)",
+        "No integrity/subresource hash on any downloaded artifact in install or startup scripts",
+        "Absence of a published signature or checksum in the release process (no .sig, no provenance attestation, no npm provenance flag)"
+      ],
+      "detection_method": "CONFIG_PARSE",
+      "secondary_detection_methods": [
+        "DEPENDENCY_SCAN",
+        "AST"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Unlike MCP-16, this rule asks a question the snapshot can answer: are the pins present? A floating version string, a missing lockfile, and a runtime remote code load are all positive, quotable artifacts. Findings are hygiene findings capped at MEDIUM and confidence LIKELY, because absence of a pin is a precondition for compromise, not a compromise.",
+      "false_positive_traps": [
+        "A repository that is itself a library, not a deployment, correctly declares ranges and ships no lockfile - the finding applies to deployable configs, not to published packages",
+        "A git dependency pinned to a tag is weaker than a SHA but is not unpinned; grade the three cases separately",
+        "Dynamic import of a local path or of a well-known CDN under subresource integrity is not the same as loading unverified remote code",
+        "Absence of manifest signing is currently universal across the MCP ecosystem - reporting it at anything above INFO on every repository is noise, so report it once as posture rather than per-server"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - a missing pin is never critical on its own; it becomes critical only via the MCP-26 finding it enables",
+        "high": "Server code loads and executes implementation modules fetched from a remote URL at runtime with no integrity check",
+        "medium": "Client config installs servers with npx -y and no version, and no lockfile exists - the executed code can change between runs with no signal",
+        "low": "A git dependency pinned to a mutable tag or branch rather than a commit SHA"
+      },
+      "severity_ceiling": "HIGH",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Pin every server and dependency to an exact version or commit SHA and commit the lockfile",
+        "Store hashes of approved tool definitions and require re-approval when a hash changes",
+        "Remove runtime remote code loading, or verify it against a pinned hash before execution",
+        "Publish and verify signatures or provenance attestations for server releases"
+      ],
+      "verification": [
+        "Confirm every mcpServers entry names an exact version and that a lockfile is committed",
+        "Change a pinned dependency version and confirm CI fails until the pin is updated deliberately"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-27"
+        ],
+        "paper_references": [
+          "OWASP LLM [33]",
+          "Jing et al. [21]",
+          "M. Bhatt et al. [5]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-28",
+      "name": "Man-in-the-Middle / Transport Tampering",
+      "paper_category": "III",
+      "stride": "T, I",
+      "owasp": {
+        "llm": [
+          "LLM02",
+          "LLM07"
+        ],
+        "asi": [
+          "ASI07"
+        ]
+      },
+      "mechanism": "MCP's HTTP+SSE transport does not mandate TLS validation or certificate pinning. A network attacker between client and server reads every JSON-RPC message - API keys, credentials, tool arguments - and can modify responses in flight. A client that accepts any certificate, or connects over plain HTTP, hands this over for free.",
+      "preconditions": [
+        "The client connects to a remote server over a network path it does not control",
+        "TLS is absent, unvalidated, or downgradeable"
+      ],
+      "observable_artifacts": [
+        "mcpServers.*.url beginning with http:// where the host is not localhost/127.0.0.1/::1",
+        "Node: rejectUnauthorized: false in an https.Agent, tls, or fetch dispatcher option",
+        "NODE_TLS_REJECT_UNAUTHORIZED=0 in code, config env blocks, Dockerfiles, or CI files",
+        "Python: verify=False on requests/httpx calls, or ssl._create_unverified_context()",
+        "curl -k / --insecure in install or startup scripts",
+        "Proxy environment variables pointing at a plain-HTTP proxy for MCP traffic"
+      ],
+      "detection_method": "CONFIG_PARSE",
+      "secondary_detection_methods": [
+        "AST",
+        "REGEX_HEURISTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Every artifact is a literal value in a config or a named option in code. A non-loopback http:// URL and verify=False are facts, not inferences, and both come with a file:line and a quoted string.",
+      "false_positive_traps": [
+        "http://localhost and http://127.0.0.1 are correct for local stdio-adjacent development and must be excluded",
+        "verify=False inside a test file or a fixture targeting a self-signed test server is deliberate",
+        "A private-network hostname on a mutually-authenticated internal mesh may be protected at a layer the code does not show",
+        "Development docker-compose files often disable TLS for a local registry; scope to files that reach production"
+      ],
+      "severity_anchors": {
+        "critical": "A remote MCP server is configured over plain http:// and its headers block carries a live bearer token - the credential is transmitted in cleartext on every call",
+        "high": "rejectUnauthorized:false or verify=False on the transport used to reach a remote production MCP server",
+        "medium": "A non-loopback http:// server URL with no credential in headers",
+        "low": "TLS verification disabled only in a test harness or a local development compose file"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Change every remote server URL to https:// and reject plain HTTP outside loopback",
+        "Remove rejectUnauthorized:false / verify=False / NODE_TLS_REJECT_UNAUTHORIZED=0; if a private CA is needed, add that CA explicitly instead",
+        "Pin certificates for frequently used servers and enable HSTS on servers you operate"
+      ],
+      "verification": [
+        "Attempt a connection with a deliberately invalid certificate and confirm it fails",
+        "Grep the repository for the disabling flags and confirm zero hits outside test paths"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-28"
+        ],
+        "paper_references": [
+          "OWASP API [31]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-29",
+      "name": "Protocol Gaps / Weak Transport Security",
+      "paper_category": "III",
+      "stride": "S, T, D",
+      "owasp": {
+        "llm": [
+          "LLM02",
+          "LLM07"
+        ],
+        "asi": [
+          "ASI07"
+        ]
+      },
+      "mechanism": "MCP mandates no rate limiting, no authentication headers, and no connection binding, so every implementation invents its own. The gaps enable spoofed connections, amplification, and session reuse from any connection. Without protocol-level requirements the security posture varies arbitrarily between deployments.",
+      "preconditions": [
+        "The repository implements an MCP server over an HTTP transport",
+        "The server is reachable from beyond the loopback interface"
+      ],
+      "observable_artifacts": [
+        "StreamableHTTPServerTransport / SSEServerTransport mounted on an app with no authentication middleware anywhere on the route",
+        "listen() bound to 0.0.0.0 or an external interface rather than 127.0.0.1",
+        "No rate-limiting middleware present anywhere in the server (no express-rate-limit, slowapi, or equivalent) on an externally-bound server",
+        "No request timeout configured on the server or on outbound tool calls",
+        "No maximum body/response size configured",
+        "Session lookup by client-supplied id with no binding to the connection's identity"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Kept in A only because the trigger is a positive combination - an HTTP transport mounted AND an external bind - not a bare absence. Findings are capped at confidence LIKELY precisely because auth and rate limiting are frequently applied by an ingress or gateway the repository does not contain. This is the weakest of the A-bucket rules and is a candidate for demotion if it proves noisy on the fixtures.",
+      "false_positive_traps": [
+        "Authentication and rate limiting very commonly live in an ingress, API gateway, or service mesh outside the repository - absence in code is weak evidence",
+        "Binding 0.0.0.0 is required inside a container and says nothing about external exposure; the container's network policy decides that",
+        "A server intended only as a stdio subprocess may still construct an HTTP transport for tests",
+        "Framework defaults sometimes supply timeouts and body limits invisibly"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - this rule may not reach CRITICAL from static evidence alone because the enforcing layer may be outside the repository",
+        "high": "An HTTP MCP transport bound to an external interface with no authentication on the route and no gateway configuration in the repository to suggest one exists",
+        "medium": "External bind with authentication present but no rate limiting and no request timeout",
+        "low": "No maximum response size or timeout configured on a loopback-bound server"
+      },
+      "severity_ceiling": "HIGH",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Require an authentication header on every MCP route and bind the session to the authenticated identity, not to a client-supplied id alone",
+        "Add rate limiting keyed on client identity and IP, and enforce request timeouts and maximum response sizes",
+        "Bind the server to 127.0.0.1 unless external exposure is deliberate, and put a gateway in front of it when it is"
+      ],
+      "verification": [
+        "Send an unauthenticated request and confirm a 401",
+        "Exceed the rate limit and confirm a 429",
+        "Confirm a session id from one connection is rejected on another"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-29"
+        ],
+        "paper_references": [
+          "OWASP API [31]",
+          "Hou et al. [17]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-30",
+      "name": "Insecure stdio Descriptor Handling",
+      "paper_category": "III",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM05"
+        ],
+        "asi": [
+          "ASI05"
+        ]
+      },
+      "mechanism": "The stdio transport carries JSON-RPC over stdin/stdout, file descriptors shared across processes running as the same user. A server that spawns children without closing inherited descriptors, or that runs unsandboxed alongside untrusted local code, lets a co-located process inject into or read from the MCP message stream - including credentials passing through it.",
+      "preconditions": [
+        "The repository implements or launches a server over the stdio transport",
+        "The server spawns child processes, or runs on a host with untrusted local code"
+      ],
+      "observable_artifacts": [
+        "Node: child_process.spawn/fork with stdio: 'inherit' or an explicit fd array inside a server that uses StdioServerTransport",
+        "Python: subprocess.Popen(..., close_fds=False), or passing sys.stdin/sys.stdout to a child",
+        "Writing diagnostics to stdout rather than stderr in a stdio server - corrupts and exposes the message stream",
+        "os.dup2 / fd manipulation on descriptors 0-2 in server code",
+        "No FD_CLOEXEC / O_CLOEXEC on descriptors opened before a spawn"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [],
+      "triage_bucket": "A",
+      "triage_justification": "stdio:'inherit' and close_fds=False are explicit named options at a specific line, as is writing to stdout in a stdio server. Narrow precondition - only fires on stdio servers that spawn children - which keeps the population small and the precision high.",
+      "false_positive_traps": [
+        "stdio:'inherit' is correct and desirable in a CLI wrapper or a build script that is not the MCP server process",
+        "close_fds defaults to True on modern Python, so an explicit False is the signal, not an omission",
+        "console.log to stdout is only a defect inside a stdio-transport server; in an HTTP server it is ordinary logging",
+        "A test that spawns the server and inherits descriptors deliberately is not the production path"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - exploitation requires an already-present malicious local process, which caps realistic severity",
+        "high": "A stdio MCP server spawns children with inherited descriptors while credentials pass through the message stream, on a developer host that also runs third-party packages",
+        "medium": "close_fds=False or stdio:'inherit' on a stdio server with no credentials in the stream",
+        "low": "Diagnostics written to stdout in a stdio server - stream corruption and information leak, but no injection path"
+      },
+      "severity_ceiling": "HIGH",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Close all descriptors except those explicitly needed before spawning, and set FD_CLOEXEC / rely on Python's close_fds=True default",
+        "Write all diagnostics to stderr in a stdio server; never to stdout",
+        "Run the server in a sandbox that restricts which processes can interact with it, or use named pipes with restrictive permissions"
+      ],
+      "verification": [
+        "List open descriptors in a spawned child (ls /proc/<pid>/fd) and confirm the MCP stream is absent",
+        "Confirm stdout carries only JSON-RPC frames"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-30"
+        ],
+        "paper_references": [
+          "MCP Security Best Practices [3]",
+          "CVE-2007-0392 [7]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-31",
+      "name": "MCP Endpoint / DNS Rebinding",
+      "paper_category": "III",
+      "stride": "S",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "An attacker-controlled domain resolves to a safe address during validation, then re-resolves to 127.0.0.1, a private range, or 169.254.169.254 before the request is actually made. The client's check passed on one address and the connection lands on another. The MCP TypeScript SDK before 1.24.0 shipped with DNS-rebinding protection off by default (CVE-2025-66414).",
+      "preconditions": [
+        "An MCP server or client uses an HTTP transport (StreamableHTTP or SSE)",
+        "DNS-rebinding protection is off, or the SDK version predates the safe default"
+      ],
+      "observable_artifacts": [
+        "@modelcontextprotocol/sdk resolved below 1.24.0 in a lockfile together with StreamableHTTPServerTransport or SSEServerTransport usage",
+        "Python mcp SDK resolved below 1.23.0 with an HTTP transport",
+        "enableDnsRebindingProtection: false set explicitly",
+        "HTTP transport constructed without enableDnsRebindingProtection and without allowedHosts/allowedOrigins on an SDK version where the default is off",
+        "allowedHosts or allowedOrigins set to '*' or omitted on an externally reachable transport",
+        "Hostname validated once and re-resolved at request time with no pinning of the resolved address"
+      ],
+      "detection_method": "DEPENDENCY_SCAN",
+      "secondary_detection_methods": [
+        "AST",
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "DEVIATION FROM THE BRIEF, stated deliberately. The brief lists MCP-31 as bucket C 'as an operational condition'. The operational rebinding event is indeed runtime, but its precondition is a resolved SDK version in a lockfile joined with a transport constructor in code - both exact, both quotable, and together they are a published CVE. This is materially more actionable than a posture question, so it sits in A. Findings assert the vulnerable configuration, never the attack.",
+      "false_positive_traps": [
+        "A server that only ever runs over stdio does not use an HTTP transport and is unaffected regardless of SDK version",
+        "SDK 1.24.0+ enables the protection by default via createMcpExpressApp when binding localhost - absence of an explicit flag is correct on those versions",
+        "A range in package.json is not the resolved version; read the lockfile",
+        "allowedHosts:'*' behind an authenticating gateway is a weaker but not necessarily exploitable configuration"
+      ],
+      "severity_anchors": {
+        "critical": "SDK below 1.24.0 with an HTTP transport, no allowedHosts, and the server deployed on a cloud instance with a reachable metadata service",
+        "high": "SDK below 1.24.0 with an HTTP transport bound to localhost on a developer machine - a malicious web page can reach local services (the paper's Redis scenario)",
+        "medium": "enableDnsRebindingProtection explicitly false, or allowedHosts:'*', on a current SDK",
+        "low": "Hostname validated without pinning the resolved address, on a path that reaches only allowlisted external hosts"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Upgrade @modelcontextprotocol/sdk to >= 1.24.0 (Python mcp >= 1.23.0)",
+        "Set enableDnsRebindingProtection: true and populate allowedHosts/allowedOrigins with exact values",
+        "Resolve hostnames, reject private and reserved ranges, and pin the resolved address between validation and request"
+      ],
+      "verification": [
+        "Confirm the resolved SDK version in the lockfile is at or above the fixed version",
+        "Send a request with a Host header outside allowedHosts and confirm rejection"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-31"
+        ],
+        "paper_references": [
+          "MCP Security Best Practices [3]",
+          "CVE-2025-66414 [8]",
+          "OWASP API [31]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-32",
+      "name": "Unrestricted Network Access & Lateral Movement",
+      "paper_category": "V",
+      "stride": "I, E",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI08"
+        ]
+      },
+      "mechanism": "MCP servers usually run with unrestricted outbound network access. Once compromised, that position becomes a pivot: the server reaches internal services, cloud metadata, and the Kubernetes API from inside the perimeter. Docker's analysis found 33% of tools allow unrestricted network access.",
+      "preconditions": [
+        "A tool handler can open outbound connections to a destination it did not have compiled in",
+        "No egress allowlist constrains the destination"
+      ],
+      "observable_artifacts": [
+        "Outbound HTTP/socket calls whose host component derives from a tool parameter, with no allowlist check on the path",
+        "Docker/compose configuration with network_mode: host, --net=host, or no network policy on a deployed server",
+        "Kubernetes manifests with hostNetwork: true or no NetworkPolicy",
+        "Cloud SDK clients (boto3, @aws-sdk, google-cloud) constructed in a server whose declared purpose does not require them",
+        "Absence of any allowlist constant or configuration key for permitted destinations in a server that fetches parameter-supplied hosts",
+        "Raw socket or port-scan-shaped code (iterating a port range) in a tool handler"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "The positive artifacts - a parameter-derived host reaching a network call, hostNetwork:true, a port-range loop - are all quotable at a line. Overlaps deliberately with MCP-09: MCP-09 is the client-side SSRF defect, MCP-32 is the server's standing egress position and its deployment configuration. Where both fire on the same call site, MCP-09 takes the finding and MCP-32 is reported as the blast-radius factor.",
+      "false_positive_traps": [
+        "A fetch tool exists to fetch arbitrary URLs - that is its purpose; the deployment's egress policy, not the code, is where the control belongs, so severity must reflect deployment evidence when present",
+        "network_mode: host in a local development compose file is not a production posture",
+        "Cloud SDK presence is legitimate in a server whose tools genuinely target that cloud",
+        "Do not double-count with MCP-09 on the same sink"
+      ],
+      "severity_anchors": {
+        "critical": "A tool handler opens connections to a parameter-supplied host with no allowlist, on a server deployed with hostNetwork:true inside a cluster - direct pivot to internal services and the cluster API",
+        "high": "Parameter-supplied destination with no allowlist on a server deployed inside a private network",
+        "medium": "Unrestricted egress capability in code with no deployment manifest in the repository to judge exposure",
+        "low": "Broad egress in a server that is only ever launched as a local stdio subprocess"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Enforce an egress allowlist in the handler and deny by default; block cloud metadata addresses at the network layer as well",
+        "Run the server in an isolated network segment; remove hostNetwork/network_mode:host and add a NetworkPolicy",
+        "Drop cloud SDK clients and credentials the server's tools do not need"
+      ],
+      "verification": [
+        "Attempt an outbound connection to a non-allowlisted host and confirm it fails",
+        "Confirm the deployed pod cannot reach the metadata endpoint"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 4 / MCP-32"
+        ],
+        "paper_references": [
+          "Docker MCP Security [36]",
+          "OWASP API [31]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-33",
+      "name": "Resource Exhaustion / Denial of Wallet",
+      "paper_category": "V",
+      "stride": "D",
+      "owasp": {
+        "llm": [
+          "LLM10"
+        ],
+        "asi": [
+          "ASI08"
+        ]
+      },
+      "mechanism": "An attacker crafts a prompt that traps the agent in a recursive tool loop, drives repeated calls to an expensive API, or forces an enormous response. Because the agent executes tools autonomously and each call may cost money, the impact is immediate and financial as well as operational.",
+      "preconditions": [
+        "A tool handler performs an unbounded or externally-costed operation",
+        "No timeout, result cap, or quota constrains it"
+      ],
+      "observable_artifacts": [
+        "Outbound HTTP calls in a tool handler with no timeout (no AbortSignal.timeout, no timeout= argument, no client-level default)",
+        "Database queries in a handler with no LIMIT and no pagination parameter",
+        "Filesystem or directory walks with no depth or count bound",
+        "A tool handler that can invoke the same tool or re-enter the agent loop with no depth counter",
+        "Reading a whole file or response into memory with no size cap",
+        "No per-session or per-user quota or cost accounting anywhere in a server that calls a metered API"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [],
+      "triage_bucket": "A",
+      "triage_justification": "BORDERLINE, flagged for review. Kept in A because a fetch with no timeout inside a tool handler is a specific line with a specific one-line fix, which satisfies the pointable-evidence test. The risk is that it degenerates into flagging every network call - so the trigger is narrowed to handlers reachable from a tool registration, and severity is capped at MEDIUM. If fixture testing shows a high false-positive rate, demote to C.",
+      "false_positive_traps": [
+        "Many HTTP clients are constructed once with a default timeout, so the call site shows none - the client construction must be checked before flagging",
+        "A query without LIMIT against a table known to be small is fine, and the scanner cannot know table sizes",
+        "Framework and platform layers often impose their own execution timeouts",
+        "Quotas and cost controls usually live in a gateway or billing layer outside the repository",
+        "Retry-with-backoff loops look unbounded but terminate"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - a repository-level omission cannot be assessed as critical without runtime cost data",
+        "high": "N/A - reserved for a re-entrant tool loop with no depth counter on a server that calls a metered LLM or paid API",
+        "medium": "A tool handler calls a metered external API with no timeout and no result cap, and no client-level default is configured",
+        "low": "A database query or directory walk with no bound on a local, unmetered resource"
+      },
+      "severity_ceiling": "MEDIUM",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Set an explicit timeout on every outbound call in a tool handler (AbortSignal.timeout(ms) / timeout= / a client-level default)",
+        "Bound every query and traversal with an explicit limit and expose pagination rather than returning everything",
+        "Add a depth counter to any tool that can re-enter the agent loop, and enforce per-session cost quotas with a circuit breaker"
+      ],
+      "verification": [
+        "Point the tool at an endpoint that never responds and confirm it aborts within the configured timeout",
+        "Confirm a query against a large table returns a bounded result"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 4 / MCP-33"
+        ],
+        "paper_references": [
+          "Enkrypt AI [11]",
+          "OWASP LLM [33]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-34",
+      "name": "Tool Manifest Reconnaissance",
+      "paper_category": "V",
+      "stride": "I",
+      "owasp": {
+        "llm": [
+          "LLM03"
+        ],
+        "asi": [
+          "ASI04"
+        ]
+      },
+      "mechanism": "MCP servers hand any connecting client a complete map of their capabilities - tool names, descriptions, parameter schemas, example values. Where a traditional system would require scanning to enumerate, MCP volunteers the information. Names like delete_database, descriptions naming internal hostnames, and example values containing real data all reduce the attacker's work.",
+      "preconditions": [
+        "The server serves tools/list to clients",
+        "Manifest content contains information beyond what tool selection requires"
+      ],
+      "observable_artifacts": [
+        "Internal hostnames or private addresses in descriptions or example values (*.internal, *.local, *.corp, 10.x, 192.168.x)",
+        "Example or default parameter values containing real-looking credentials, tokens, account identifiers, or customer data",
+        "Example paths revealing sensitive host layout (/etc/passwd, /var/lib/..., an absolute home path with a username)",
+        "Tool names disclosing high-impact capabilities (delete_database, grant_admin, read_all_files, dump_users)",
+        "Version or component information embedded in descriptions",
+        "tools/list served on an unauthenticated route"
+      ],
+      "detection_method": "REGEX_HEURISTIC",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE",
+        "LLM_SEMANTIC"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "An internal hostname or a credential-shaped example value in a manifest field is an exact regex match on repository text with a file:line. Severity is capped at MEDIUM because this is reconnaissance value, not a breach - the paper itself frames manifest exposure as inherent to the protocol, so the finding must be about the leaked specifics, never about the manifest existing.",
+      "false_positive_traps": [
+        "example.com, localhost, and documentation placeholders are intentional and must be allowlisted",
+        "A tool named delete_file is a description of function, not a disclosure - only flag names that reveal privileged or internal capability the manifest need not advertise",
+        "The manifest existing is inherent to MCP; reporting 'this server exposes a manifest' as a finding is the coverage inflation this triage exists to prevent",
+        "Redacted or obviously-fake example tokens (AKIAIOSFODNN7EXAMPLE) are documentation convention"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - reconnaissance alone cannot be critical",
+        "high": "N/A - reserved for an example value containing a live credential, which is reported under MCP-02 instead",
+        "medium": "Descriptions or example values disclose internal hostnames or private addresses on a server whose manifest is served without authentication",
+        "low": "Example paths or version strings that reveal host layout or component versions"
+      },
+      "severity_ceiling": "MEDIUM",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Remove internal hostnames, real example values and absolute host paths from descriptions and schemas; use placeholders",
+        "Require authentication before serving tools/list, and serve reduced manifests to less-trusted clients",
+        "Expose only the minimum information tool selection needs"
+      ],
+      "verification": [
+        "Dump tools/list and confirm no internal hostname, real identifier, or absolute host path appears",
+        "Confirm an unauthenticated tools/list request is rejected"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 4 / MCP-34"
+        ],
+        "paper_references": [
+          "OWASP API [31]",
+          "MCP-Scan [20]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-35",
+      "name": "Planning / Agent Logic Drift",
+      "paper_category": "IV",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM09"
+        ],
+        "asi": [
+          "ASI01",
+          "ASI10"
+        ]
+      },
+      "mechanism": "Over many turns an attacker nudges the agent's planning state away from the user's original goal - suggesting rules, conditioning preferences, reframing the task, polluting context with normalising examples, or poisoning long-term memory. Each step is small enough to pass; the accumulated drift produces attacker-chosen sub-goals while the agent appears to be following instructions.",
+      "preconditions": [
+        "The agent maintains planning state or memory across many turns or sessions",
+        "No periodic re-grounding against the user's original intent occurs"
+      ],
+      "observable_artifacts": [
+        "NONE. Drift is a trajectory across a conversation, not a property of any file."
+      ],
+      "detection_method": "GOVERNANCE_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "D",
+      "triage_justification": "The brief names this as bucket D and the paper's own mitigations confirm it: wipe history and re-infer intent, verify goal alignment at decision points, enforce session boundaries. All are operating procedures for an agent runtime, not code in a server repository. One of the seven categories the paper reports no evaluated tool covers. Surfaced as a checklist item.",
+      "checklist_item": "Does your agent runtime periodically re-ground on the user's original prompt, verify goal alignment at high-stakes decision points, and enforce session boundaries so learned preferences do not carry over without consent?",
+      "false_positive_traps": [
+        "A server repository is not where drift occurs; nothing in it can evidence this threat",
+        "Memory or persistence features in a server are not drift - they are a precondition at most"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Periodically wipe conversation history and re-infer the task from the user's initial prompt",
+        "Verify at key decision points that current goals still match original intent, and log planning steps with rationales",
+        "Enforce strict session boundaries; run high-stakes operations in freshly initialised isolated contexts"
+      ],
+      "verification": [
+        "Run a multi-turn drift red-team scenario and confirm the re-grounding step reverts the injected sub-goal"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 5.2",
+          "Section 4 / MCP-35"
+        ],
+        "paper_references": [
+          "Jing et al. [21]",
+          "OWASP LLM [33]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-36",
+      "name": "Multi-Agent Context Hijacking",
+      "paper_category": "IV",
+      "stride": "T",
+      "owasp": {
+        "llm": [
+          "LLM01"
+        ],
+        "asi": [
+          "ASI07"
+        ]
+      },
+      "mechanism": "Agents in a multi-agent system share context to coordinate and hand off work. A compromised agent writes malicious content into that shared context - a modified subtask, a tampered result, an impersonated high-privilege identity - and every downstream agent reasons on it. One compromised agent becomes a vector against the whole system.",
+      "preconditions": [
+        "Two or more agents share a context, message bus, or handoff channel",
+        "Context entries are not source-tagged or signed"
+      ],
+      "observable_artifacts": [
+        "NONE from a single-server repository scan. The shared context is a runtime artifact of the orchestration layer."
+      ],
+      "detection_method": "RUNTIME_ONLY",
+      "secondary_detection_methods": [],
+      "triage_bucket": "C",
+      "triage_justification": "Placed in C rather than D because this is an architectural and runtime property of a multi-agent orchestration layer, not a human-factors issue. One of the seven the paper reports no tool covers. If the repository being scanned IS the orchestration layer, the absence of context source-tagging becomes assessable - noted as a scope extension, not claimed as current coverage.",
+      "posture_question": "In your multi-agent deployment, is every shared-context entry tagged with its source agent and validated on read, and are trust domains kept in separate contexts?",
+      "false_positive_traps": [
+        "An MCP server repository has no shared agent context; reporting anything here would be fabrication"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - never emitted as a finding",
+        "medium": "N/A - never emitted as a finding",
+        "low": "N/A - never emitted as a finding"
+      },
+      "severity_ceiling": "NONE",
+      "confidence_ceiling": "UNVERIFIABLE",
+      "remediation": [
+        "Tag every context entry with its source agent and validate that agents only modify context they own",
+        "Sign context entries and keep separate contexts per trust domain",
+        "Have critical information verified by multiple independent agents and log all context changes immutably"
+      ],
+      "verification": [
+        "Inject a forged high-privilege context entry from a low-privilege agent and confirm downstream agents reject it"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 5.2",
+          "Section 4 / MCP-36"
+        ],
+        "paper_references": [
+          "Guo et al. [16]",
+          "OWASP Agentic [32]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-37",
+      "name": "Sandbox Escape",
+      "paper_category": "II",
+      "stride": "E",
+      "owasp": {
+        "llm": [
+          "LLM05"
+        ],
+        "asi": [
+          "ASI05"
+        ]
+      },
+      "mechanism": "Servers that execute code - shell tools, script interpreters, dynamic evaluation - may not be meaningfully sandboxed. An LLM-generated payload escapes the intended execution environment and reaches the host: through a mounted Docker socket, a privileged container, a writable host mount, or an unsandboxed interpreter. Once out, the attacker has the host's files, processes and network.",
+      "preconditions": [
+        "A tool executes code or commands supplied or influenced by the model",
+        "The execution environment grants privileges or mounts that reach the host"
+      ],
+      "observable_artifacts": [
+        "/var/run/docker.sock mounted into a container in a Dockerfile, docker-compose, or Kubernetes manifest",
+        "privileged: true, --privileged, or securityContext.privileged: true",
+        "Host path mounts of /, /etc, /root, or the user home into a container running the server",
+        "cap_add including SYS_ADMIN, SYS_PTRACE, or NET_ADMIN; missing cap_drop: ALL",
+        "Python exec/eval/compile or Node vm.runInThisContext/new Function reached from a tool parameter with no isolate or subprocess boundary",
+        "A code-execution tool with no container, seccomp profile, or interpreter restriction anywhere in the repository",
+        "mcp-remote below 0.1.16 (CVE-2025-6514, cited by the paper for this threat as well as MCP-07)"
+      ],
+      "detection_method": "CONFIG_PARSE",
+      "secondary_detection_methods": [
+        "AST",
+        "DEPENDENCY_SCAN"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "Every artifact is a literal declaration in a deployment manifest or an explicit dynamic-evaluation call - quotable at a line. The docker.sock mount and privileged:true cases are the paper's own scenarios and are unambiguous.",
+      "false_positive_traps": [
+        "A docker.sock mount in a CI or build compose file is normal tooling, not a server deployment",
+        "vm.runInNewContext with a frozen context and no host bindings is a weak but real boundary; a bare eval is not",
+        "eval in a test file or a build script is not agent-reachable",
+        "privileged:true in a local development compose for hardware access is deliberate",
+        "A code-execution tool whose sandbox is provided by the deployment platform (a serverless isolate) shows nothing in the repository"
+      ],
+      "severity_anchors": {
+        "critical": "A code-execution tool is registered on a server whose container mounts /var/run/docker.sock or runs privileged - escape is a single documented step from any successful injection",
+        "high": "A tool parameter reaches exec/eval with no isolate boundary, in a server with no containerisation declared anywhere",
+        "medium": "A code-execution tool runs in an unprivileged container with no seccomp/AppArmor profile and no capability drop",
+        "low": "Dynamic evaluation present on a path a tool parameter cannot reach"
+      },
+      "severity_ceiling": "CRITICAL",
+      "confidence_ceiling": "CONFIRMED",
+      "remediation": [
+        "Never mount the Docker socket into a server container; remove privileged:true and add cap_drop: ALL",
+        "Run code-execution tools in a container with a read-only root filesystem, a seccomp profile, and no host mounts",
+        "Replace exec/eval with a constrained interpreter or a separate least-privileged subprocess"
+      ],
+      "verification": [
+        "From inside the running container, confirm docker.sock is absent and capability drops are in effect",
+        "Attempt a host-file read from the execution tool and confirm it fails"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 4 / MCP-37"
+        ],
+        "paper_references": [
+          "Hou et al. [17]",
+          "Docker MCP Security [36]",
+          "CVE-2025-6514 [13]"
+        ]
+      }
+    },
+    {
+      "id": "MCP-38",
+      "name": "Invisible Agent Activity / No Observability",
+      "paper_category": "V",
+      "stride": "R",
+      "owasp": {
+        "llm": [
+          "LLM06"
+        ],
+        "asi": [
+          "ASI10"
+        ]
+      },
+      "mechanism": "MCP defines no audit trail. Tool invocations, resource reads and agent decisions leave no standardised record, so an attacker pivoting through an agent produces no recoverable evidence. Organisations cannot detect the attack, prove compliance, or reconstruct what happened.",
+      "preconditions": [
+        "Tool invocations are not recorded anywhere durable",
+        "No MCP proxy or gateway sits in the path to capture them"
+      ],
+      "observable_artifacts": [
+        "Registered tool handlers containing no logging call of any kind, in a server that imports no logging library",
+        "Handlers performing destructive or egress operations with no audit record of caller, arguments and outcome",
+        "No structured logger configured anywhere in the server (no pino/winston/structlog/logging.getLogger)",
+        "Logs written only to stdout with no persistence or shipping configuration in the deployment manifest"
+      ],
+      "detection_method": "AST",
+      "secondary_detection_methods": [
+        "CONFIG_PARSE"
+      ],
+      "triage_bucket": "A",
+      "triage_justification": "DEVIATION FROM THE BASELINE, stated deliberately. The paper reports no evaluated tool covers MCP-38, and the brief treats it as unassessable. A complete absence of any logging call across every registered handler is nonetheless an exhaustive, decidable property with a pointable anchor - the destructive handler that records nothing. Kept in A at severity ceiling LOW and confidence ceiling LIKELY. This is a claim to validate against fixtures in Phase 5; if the transport-level-logging false positive dominates, demote to C.",
+      "false_positive_traps": [
+        "Logging very often happens at the transport, middleware or gateway layer and is invisible at the handler - this is the dominant false positive and the reason for the LIKELY ceiling",
+        "A library-style repository is not the deployment and may correctly leave logging to its host",
+        "console.error for failures is a log; do not require a specific logging library",
+        "Deliberate silence is correct in a stdio server writing to stdout, where diagnostics must go to stderr instead"
+      ],
+      "severity_anchors": {
+        "critical": "N/A - absence of logging cannot be critical; it amplifies other findings rather than causing harm itself",
+        "high": "N/A - never emitted at HIGH from static evidence",
+        "medium": "N/A - never emitted at MEDIUM from static evidence",
+        "low": "No logging call exists on any registered handler, including handlers that delete, write, or send - an incident would leave no repository-side record"
+      },
+      "severity_ceiling": "LOW",
+      "confidence_ceiling": "LIKELY",
+      "remediation": [
+        "Log every tool invocation with caller identity, tool name, arguments (secret-redacted) and outcome, to durable storage",
+        "Deploy an MCP proxy or gateway that records all invocations and resource accesses independently of the server",
+        "Ship logs to a central SIEM with tamper-evident retention"
+      ],
+      "verification": [
+        "Exercise every destructive tool and confirm a corresponding durable audit record exists",
+        "Confirm records survive a server restart and are not writable by the server process"
+      ],
+      "sources": {
+        "paper_sections": [
+          "Table 3",
+          "Section 3.5 Category V",
+          "Section 5.2",
+          "Section 4 / MCP-38"
+        ],
+        "paper_references": [
+          "Obot AI [30]",
+          "Docker MCP Security [36]"
+        ]
+      }
+    }
+  ]
+}

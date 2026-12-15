@@ -1,0 +1,183 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "mcp-threat-audit/findings-schema.json",
+  "title": "MCP-38 audit result",
+  "type": "object",
+  "required": ["schema_version", "target", "inventory_summary", "findings", "unassessed_surface", "posture"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "rules_version": { "type": "string", "description": "$schema_version of the mcp38-rules.json used" },
+    "severity_model_version": { "type": "string", "const": "1.0.0" },
+    "target": {
+      "type": "object",
+      "required": ["root", "scanned_at"],
+      "properties": {
+        "root": { "type": "string" },
+        "scanned_at": { "type": "string", "description": "ISO-8601. Supplied by the caller, not generated inside a script." },
+        "files_scanned": { "type": "integer", "minimum": 0 },
+        "loc_scanned": { "type": "integer", "minimum": 0 },
+        "wallclock_seconds": { "type": "number", "minimum": 0 }
+      }
+    },
+    "inventory_summary": {
+      "type": "object",
+      "required": ["has_mcp_surface"],
+      "properties": {
+        "has_mcp_surface": { "type": "boolean" },
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["server", "client_config", "proxy", "orchestrator", "none"] }
+        },
+        "languages": { "type": "array", "items": { "type": "string" } },
+        "transports": { "type": "array", "items": { "enum": ["stdio", "http_streamable", "http_sse", "unknown"] } },
+        "tool_count": { "type": "integer", "minimum": 0 },
+        "server_count": { "type": "integer", "minimum": 0 },
+        "deployment_visible": {
+          "type": "boolean",
+          "description": "Whether a Dockerfile/compose/k8s manifest was found. Drives the Exposure axis caveat."
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "rule_id", "severity", "severity_score", "confidence",
+          "file", "line", "evidence", "why", "fix", "references", "scoring"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "pattern": "^MCP-(0[1-9]|[12][0-9]|3[0-8])$" },
+            "description": "Array because shared detectors dual-tag (MCP-17 + MCP-24). One finding, both IDs. Never emitted twice."
+          },
+          "severity": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] },
+          "severity_score": { "type": "number", "minimum": 0, "maximum": 10 },
+          "severity_clamped": {
+            "type": "boolean",
+            "description": "True when the rule's severity_ceiling reduced the computed band."
+          },
+          "confidence": { "enum": ["CONFIRMED", "LIKELY", "POSSIBLE"] },
+          "file": { "type": "string", "description": "Repo-relative path." },
+          "line": { "type": "integer", "minimum": 1 },
+          "end_line": { "type": "integer", "minimum": 1 },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Verbatim snippet from the file. No evidence, no finding. Never paraphrased."
+          },
+          "why": { "type": "string", "description": "The mechanism in one sentence." },
+          "fix": {
+            "type": "object",
+            "required": ["summary", "kind"],
+            "properties": {
+              "summary": { "type": "string" },
+              "kind": {
+                "enum": ["code", "config", "dependency", "architectural"],
+                "description": "'architectural' is the explicit label for a fix that does not land in under 30 minutes."
+              },
+              "diff": { "type": "string", "description": "Unified diff or the replacement config, where one can be given concretely." }
+            }
+          },
+          "scoring": {
+            "type": "object",
+            "required": ["exposure", "impact", "blast_radius"],
+            "properties": {
+              "exposure": { "type": "integer", "minimum": 0, "maximum": 3 },
+              "impact": { "type": "integer", "minimum": 1, "maximum": 4 },
+              "blast_radius": { "type": "integer", "minimum": 1, "maximum": 4 },
+              "rationale": { "type": "string", "description": "Why these three values. Required so a reader can disagree with the score." }
+            }
+          },
+          "cvss": {
+            "type": "object",
+            "description": "Present only where a CVE exists and CVSS maps honestly. Cited verbatim, never invented.",
+            "properties": {
+              "cve": { "type": "string" },
+              "score": { "type": "number" },
+              "vector": { "type": "string" }
+            }
+          },
+          "detector": {
+            "type": "string",
+            "description": "Which pass produced this: a script name, or an analyst agent name."
+          },
+          "false_positive_check": {
+            "type": "string",
+            "description": "Which false_positive_traps from the rule card were considered and ruled out."
+          },
+          "references": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "unassessed_surface": {
+      "type": "array",
+      "description": "Bucket C and D rules. These are NOT findings and carry no severity. One entry per rule, always emitted, even on a clean repo.",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "name", "bucket", "reason", "prompt"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": { "pattern": "^MCP-(0[1-9]|[12][0-9]|3[0-8])$" },
+          "name": { "type": "string" },
+          "bucket": { "enum": ["C", "D"] },
+          "paper_category": { "enum": ["I", "II", "III", "IV", "V"] },
+          "reason": { "type": "string", "description": "Why a repository scan cannot assess this." },
+          "prompt": { "type": "string", "description": "The posture question (C) or checklist item (D) put to the user." },
+          "relevant": {
+            "type": "boolean",
+            "description": "Whether the inventory suggests this surface exists at all here. A stdio-only server gets relevant:false for MCP-06."
+          }
+        }
+      }
+    },
+    "posture": {
+      "type": "object",
+      "required": ["headline", "categories"],
+      "properties": {
+        "headline": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "categories": {
+          "type": "object",
+          "propertyNames": { "enum": ["I", "II", "III", "IV", "V"] },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["subscore", "assessable", "total"],
+            "properties": {
+              "subscore": { "type": ["number", "null"], "description": "null renders as N/A. Never 100 for a category with no assessable rules." },
+              "assessable": { "type": "integer" },
+              "total": { "type": "integer" },
+              "findings_count": { "type": "integer" }
+            }
+          }
+        },
+        "limitations": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "description": "What this run actually attempted. Populated from the triage, not from a coverage aspiration.",
+      "properties": {
+        "rules_total": { "const": 38 },
+        "rules_assessable": { "type": "integer" },
+        "rules_evaluated": { "type": "integer", "description": "Assessable rules whose preconditions were met in this repo." },
+        "rules_skipped_preconditions": { "type": "array", "items": { "type": "string" } },
+        "rules_unassessable": { "type": "integer" }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "description": "Passes that failed or timed out. An empty findings list plus a non-empty errors list is not a clean repo.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pass": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

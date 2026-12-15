@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "docs-tools": {
+      "command": "node",
+      "args": [
+        "dist/server.js",
+        "/srv/docs/project-alpha"
+      ],
+      "env": {
+        "DOCS_ROOT": "/srv/docs/project-alpha",
+        "WEATHER_API_KEY": "${WEATHER_API_KEY}"
+      }
+    },
+    "weather": {
+      "url": "https://mcp.weather.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WEATHER_TOKEN}"
+      }
+    }
+  }
+}

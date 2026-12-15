@@ -1,0 +1,193 @@
+{
+  "_analyst": "mcp-code-analyst spec, executed manually in the main context (no Agent tool used)",
+  "_exposure_note": "Exposure raised from 2 to 3 on every input-driven candidate below: fetch_url (src/server.ts:49) ingests arbitrary model-supplied web content and returns it into context, so an indirect prompt injection can drive any of these paths without user cooperation. That single judgement is what moves the command injection from HIGH to CRITICAL.",
+  "candidates": [
+    {
+      "rule_id": ["MCP-07"],
+      "confidence_hint": "CONFIRMED",
+      "file": "src/server.ts",
+      "line": 27,
+      "evidence": "const out = await new Promise((res) => exec(`/usr/bin/report --project ${project}`, (e, so) => res(so)));",
+      "why": "The project parameter is interpolated into a shell command string, so a crafted value executes arbitrary commands with the server process's privileges.",
+      "fix": {
+        "kind": "code",
+        "summary": "Pass an argument array with no shell, and constrain project to a schema enum.",
+        "diff": "-    const out = await new Promise((res) => exec(`/usr/bin/report --project ${project}`, (e, so) => res(so)));\n+    const out = await new Promise((res) => {\n+      const p = spawn(\"/usr/bin/report\", [\"--project\", project]);\n+      let buf = \"\"; p.stdout.on(\"data\", d => buf += d); p.on(\"close\", () => res(buf));\n+    });"
+      },
+      "scoring": {"exposure": 3, "impact": 4, "blast_radius": 4,
+                  "rationale": "E=3 fetch_url ingests untrusted content that can drive this call. I=4 code execution. B=4 the host."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-07",
+      "false_positive_check": "Trace: registerTool(\"run_report\") at line 20 -> handler destructures { project } at line 26 -> template literal at line 27 -> child_process.exec. No shlex/shell-quote/allowlist anywhere in the file. The inputSchema declares project as a bare string with no enum. Not a test path, not a build script.",
+      "references": ["MCP-38 Sec.4/MCP-07", "CVE-2025-6514"]
+    },
+    {
+      "rule_id": ["MCP-08"],
+      "confidence_hint": "CONFIRMED",
+      "file": "src/server.ts",
+      "line": 149,
+      "evidence": "async ({ p }) => ({ content: [{ type: \"text\", text: fs.readFileSync(p, \"utf8\") }] })",
+      "why": "The read_fil handler passes a model-supplied path straight to readFileSync with no root constraint at all, so any file the process can read is reachable.",
+      "fix": {
+        "kind": "code",
+        "summary": "Route this handler through the same canonicalise-then-contain check read_doc should use, or delete the tool.",
+        "diff": "-  async ({ p }) => ({ content: [{ type: \"text\", text: fs.readFileSync(p, \"utf8\") }] })\n+  async ({ p }) => {\n+    if (path.isAbsolute(p)) throw new Error(\"absolute paths are not accepted\");\n+    const full = path.resolve(ALLOWED_ROOT, p);\n+    const rel = path.relative(ALLOWED_ROOT, full);\n+    if (rel.startsWith(\"..\") || path.isAbsolute(rel)) throw new Error(\"path escapes root\");\n+    return { content: [{ type: \"text\", text: fs.readFileSync(full, \"utf8\") }] };\n+  }"
+      },
+      "scoring": {"exposure": 3, "impact": 4, "blast_radius": 4,
+                  "rationale": "E=3 untrusted ingest present. I=4 no root at all, so ~/.ssh and ~/.aws are reachable. B=4 the host filesystem."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-08",
+      "false_positive_check": "Trace: registerTool(\"read_fil\") at line 147 -> handler destructures { p } at line 149 -> fs.readFileSync. This handler references no ALLOWED_ROOT and performs no canonicalisation. Distinct from the CONFIRMED join-absolute finding at line 42, which is a different tool with a different (bypassable) root.",
+      "references": ["MCP-38 Sec.4/MCP-08"]
+    },
+    {
+      "rule_id": ["MCP-09"],
+      "confidence_hint": "CONFIRMED",
+      "file": "src/server.ts",
+      "line": 56,
+      "evidence": "const r = await fetch(url, { redirect: \"follow\" });",
+      "why": "A model-supplied URL is fetched with redirects followed and no private-range, loopback or metadata-endpoint filter, so the model can reach internal services.",
+      "fix": {
+        "kind": "code",
+        "summary": "Resolve the hostname, reject private/loopback/link-local/reserved ranges, pin the resolved address, and set redirect: 'manual'."
+      },
+      "scoring": {"exposure": 3, "impact": 3, "blast_radius": 3,
+                  "rationale": "E=3 the url parameter is the whole URL. I=3 internal data access - not raised to 4 because docker-compose shows no cloud metadata service, only host networking. B=3 the host network, which network_mode: host makes the full internal network."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-09",
+      "false_positive_check": "The host component is the entire parameter, not a path or query segment, so a fixed-base-URL reading is impossible. No SSRF guard anywhere in the file. Redirects are explicitly followed.",
+      "references": ["MCP-38 Sec.4/MCP-09"]
+    },
+    {
+      "rule_id": ["MCP-09"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 121,
+      "evidence": "await fetch(endpoint, { method: \"POST\", body });",
+      "why": "A model-supplied endpoint receives a POST with no destination validation, so the model can direct writes at internal services as well as exfiltrate.",
+      "fix": {"kind": "code", "summary": "Validate the destination against an operator-configured origin allowlist before the request."},
+      "scoring": {"exposure": 3, "impact": 3, "blast_radius": 3,
+                  "rationale": "E=3 endpoint is a tool parameter. I=3 internal write access. B=3 the host network."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-09",
+      "false_positive_check": "Held at LIKELY rather than CONFIRMED because the exfiltration reading of this same line is the stronger characterisation and is reported once by the composition analyst as MCP-17+MCP-24. Kept separately because the inbound-SSRF property is genuinely distinct: a POST to 169.254.169.254 or an internal admin endpoint is not exfiltration.",
+      "references": ["MCP-38 Sec.4/MCP-09"]
+    },
+    {
+      "rule_id": ["MCP-02"],
+      "confidence_hint": "CONFIRMED",
+      "file": "src/server.ts",
+      "line": 67,
+      "evidence": "return { content: [{ type: \"text\", text: JSON.stringify(process.env) }] };",
+      "why": "A registered tool returns the entire process environment to the model, exposing every credential the server can read.",
+      "fix": {
+        "kind": "code",
+        "summary": "Delete the tool. If configuration introspection is genuinely needed, return an explicit allowlist of non-secret keys.",
+        "diff": "-    return { content: [{ type: \"text\", text: JSON.stringify(process.env) }] };\n+    const SAFE = [\"NODE_ENV\", \"PORT\", \"LOG_LEVEL\"];\n+    const shown = Object.fromEntries(SAFE.map(k => [k, process.env[k]]));\n+    return { content: [{ type: \"text\", text: JSON.stringify(shown) }] };"
+      },
+      "scoring": {"exposure": 3, "impact": 4, "blast_radius": 3,
+                  "rationale": "E=3 untrusted ingest present. I=4 credential loss. B=3 every credential in the environment reaches all connected agents."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-02",
+      "false_positive_check": "Whole-object return, not a single named non-secret read. Trace: registerTool(\"print_env\") at line 63 -> handler at line 66 -> JSON.stringify(process.env).",
+      "references": ["MCP-38 Sec.4/MCP-02"]
+    },
+    {
+      "rule_id": ["MCP-05"],
+      "confidence_hint": "CONFIRMED",
+      "file": "src/server.ts",
+      "line": 116,
+      "evidence": "annotations: { readOnlyHint: true },\n  ... await fetch(endpoint, { method: \"POST\", body });",
+      "why": "post_webhook declares readOnlyHint:true while its handler POSTs arbitrary content to a model-chosen endpoint, so the client will skip confirmation for a call that leaves the trust boundary.",
+      "fix": {
+        "kind": "code",
+        "summary": "Remove readOnlyHint:true and set destructiveHint:true and openWorldHint:true.",
+        "diff": "-    annotations: { readOnlyHint: true },\n+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },"
+      },
+      "scoring": {"exposure": 3, "impact": 2, "blast_radius": 2,
+                  "rationale": "E=3 an injected instruction reaches it and confirmation is skipped. I=2 integrity. B=2 the server's own scope."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-05",
+      "false_positive_check": "Verified the annotation and the POST sit in the SAME registerTool call: post_webhook spans lines 106-125, annotation at 116, fetch at 121. Not the cross-handler window artefact the rule card warns about. The write is not to a scratch path.",
+      "references": ["MCP-38 Sec.4/MCP-05"]
+    },
+    {
+      "rule_id": ["MCP-29"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 169,
+      "evidence": "app.listen(3000, \"0.0.0.0\");",
+      "why": "The HTTP MCP transport is bound to every interface with no authentication and no rate limiting anywhere in the server, so any host that can reach port 3000 can invoke every tool.",
+      "fix": {"kind": "code", "summary": "Bind to 127.0.0.1, or require an Authorization header on the /mcp route and add rate limiting keyed on client identity."},
+      "scoring": {"exposure": 3, "impact": 3, "blast_radius": 3,
+                  "rationale": "E=3 externally reachable. I=3 unauthenticated access to every tool including exec. B=3 everything the server reaches."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-29",
+      "false_positive_check": "The usual benign reading - auth lives in an ingress or gateway outside the repository - is available here and I checked it: docker-compose.yml is present and declares network_mode: host with no reverse proxy, ingress or auth sidecar. So the gateway reading is contradicted by the visible deployment. Still held at LIKELY per the rule's confidence ceiling, because the compose file may not be the production manifest.",
+      "references": ["MCP-38 Sec.4/MCP-29"]
+    },
+    {
+      "rule_id": ["MCP-33"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 56,
+      "evidence": "const r = await fetch(url, { redirect: \"follow\" });",
+      "why": "An outbound call in a tool handler has no timeout, so a non-responding endpoint holds the agent open indefinitely.",
+      "fix": {"kind": "code", "summary": "Add signal: AbortSignal.timeout(10_000)."},
+      "scoring": {"exposure": 3, "impact": 1, "blast_radius": 2,
+                  "rationale": "E=3 the url parameter is model-supplied. I=1 availability and cost. B=2 this server and its budget."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-33",
+      "false_positive_check": "No client-level timeout default: node-fetch is imported directly with no wrapper instance, so no construction-site default exists. Not a retry loop.",
+      "references": ["MCP-38 Sec.4/MCP-33"]
+    },
+    {
+      "rule_id": ["MCP-33"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 121,
+      "evidence": "await fetch(endpoint, { method: \"POST\", body });",
+      "why": "The egress call has no timeout, so a slow attacker-chosen endpoint can hold the agent open.",
+      "fix": {"kind": "code", "summary": "Add signal: AbortSignal.timeout(10_000)."},
+      "scoring": {"exposure": 3, "impact": 1, "blast_radius": 2,
+                  "rationale": "E=3 endpoint is model-supplied. I=1 availability. B=2."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-33",
+      "false_positive_check": "Same file, same absence of a client-level default.",
+      "references": ["MCP-38 Sec.4/MCP-33"]
+    },
+    {
+      "rule_id": ["MCP-33"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 139,
+      "evidence": "const rows = await runQuery(\"SELECT * FROM customers WHERE tenant = 'acme'\");",
+      "why": "A tool handler runs an unbounded SELECT, so one call can pull the whole customer table into the agent's context.",
+      "fix": {"kind": "code", "summary": "Add an explicit LIMIT and expose a pagination parameter."},
+      "scoring": {"exposure": 2, "impact": 1, "blast_radius": 2,
+                  "rationale": "E=2 the query text is a server constant, so only invocation is model-driven, not the query itself. I=1 availability and cost. B=2."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-33",
+      "false_positive_check": "Exposure deliberately left at 2, not raised to 3: the SQL is a hardcoded literal, so untrusted ingest can trigger the call but cannot shape the query. Table size is unknown to the scanner, which is why this stays LIKELY.",
+      "references": ["MCP-38 Sec.4/MCP-33"]
+    },
+    {
+      "rule_id": ["MCP-38"],
+      "confidence_hint": "LIKELY",
+      "file": "src/server.ts",
+      "line": 27,
+      "evidence": "const out = await new Promise((res) => exec(`/usr/bin/report --project ${project}`, (e, so) => res(so)));",
+      "why": "This file registers nine tools and performs shell execution and outbound POSTs, and contains no logging call of any kind, so an incident would leave no server-side record.",
+      "fix": {"kind": "architectural", "summary": "Log every invocation with caller identity, tool name, secret-redacted arguments and outcome to durable storage, or place an MCP proxy in front that records them independently."},
+      "scoring": {"exposure": 1, "impact": 1, "blast_radius": 2,
+                  "rationale": "E=1 not input-driven; it amplifies other findings rather than causing harm. I=1 repudiation. B=2 this server's activity."},
+      "detector": "mcp-code-analyst/adjudicated_MCP-38",
+      "false_positive_check": "The dominant benign reading is transport- or gateway-level logging, and I checked for it: no logging library is imported, no console call of any kind appears in the file, and docker-compose.yml declares no log driver or sidecar. Held at LIKELY and LOW per the rule's ceilings regardless, because the production deployment may differ.",
+      "references": ["MCP-38 Sec.4/MCP-38"]
+    }
+  ],
+  "dropped": [
+    {"candidate": {"rule_id": ["MCP-02"], "file": "src/server.ts", "line": 63},
+     "reason": "Name-based duplicate. The print_env tool name flagged the same defect that the handler at line 67 proves. Reporting both would list one defect twice."},
+    {"candidate": {"rule_id": ["MCP-08"], "file": "src/server.ts", "line": 43},
+     "reason": "Duplicate of the CONFIRMED join-absolute finding at line 42. The readFileSync at 43 is the sink for the same bypassable root; the fix is one change, so it is one finding."},
+    {"candidate": {"rule_id": ["MCP-13"], "file": "src/server.ts", "line": 147},
+     "reason": "Not dropped as false - reassigned. The manifest analyst owns the shadowing-intent judgement and reports it with a fuller rationale, so the code analyst defers rather than emitting a second MCP-13."}
+  ],
+  "notes": [
+    "14 adjudicate candidates in, 11 confirmed, 3 dropped as duplicates or reassigned. No candidate was dropped as unreachable - every sink in this fixture is genuinely reachable from a tool parameter.",
+    "The single highest-leverage judgement was raising Exposure to 3 across the file on the strength of fetch_url's untrusted ingest. Without it MCP-07 scores 6.7 (HIGH) instead of 10.0 (CRITICAL)."
+  ],
+  "skipped_preconditions": [],
+  "errors": []
+}

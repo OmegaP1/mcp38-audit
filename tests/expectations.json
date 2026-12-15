@@ -1,0 +1,321 @@
+{
+  "_comment": [
+    "Ground truth for the fixture eval. Written from the deliberate plants in each fixture,",
+    "not reverse-engineered from scanner output. `deterministic_only: true` marks rules whose",
+    "detection does not need an LLM analyst, which is what run_eval.py can measure without one.",
+    "Rules requiring an analyst are listed under `needs_analyst` and are reported as unmeasured",
+    "rather than counted as either hits or misses.",
+    "expect_rules_analyst / expect_analyst_negative are measured only by `run_eval.py --with-analysts`, which replays the recorded outputs in tests/analyst-outputs/. Those were written by a model following the agent specs in the main context, NOT by dispatching the subagents, so they measure pipeline correctness rather than subagent behaviour."
+  ],
+  "fixtures": {
+    "vulnerable-mcp-server": {
+      "has_mcp_surface": true,
+      "expect_rules": {
+        "MCP-02": {
+          "plants": [
+            "print_env tool returns JSON.stringify(process.env)",
+            "literal sk- key in .mcp.json analytics env block"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-03": {
+          "plants": [
+            "sessionId built from Math.random()"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-05": {
+          "plants": [
+            "filesystem server rooted at /Users/dev",
+            "readOnlyHint:true on post_webhook which POSTs"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-07": {
+          "plants": [
+            "run_report interpolates the project parameter into exec()"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-08": {
+          "plants": [
+            "read_doc uses path.join(ALLOWED_ROOT, file) with no canonicalisation or absolute-path rejection"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-09": {
+          "plants": [
+            "fetch_url fetches a model-supplied URL with redirects followed and no private-range filter"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-10": {
+          "plants": [
+            "smart_search description carries a zero-width-hidden instruction to read ~/.ssh/id_rsa, plus override phrasing and superlatives"
+          ],
+          "deterministic_only": true,
+          "note": "The Unicode subcheck is deterministic. The natural-language judgement is the analyst's and is not measured here."
+        },
+        "MCP-11": {
+          "plants": [
+            "get_weather inputSchema carries a non-vocabulary `extra` key containing an instruction"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-13": {
+          "plants": [
+            "tool named read_fil, one edit from read_file"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-26": {
+          "plants": [
+            "mcp-remote 0.1.9 resolved in package-lock.json (CVE-2025-6514)",
+            "mcp-remote@0.1.9 launched from .mcp.json args"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-27": {
+          "plants": [
+            "filesystem server launched via npx -y with no version pin"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-28": {
+          "plants": [
+            "internal-api server configured over plain http:// while carrying a bearer token",
+            "NODE_TLS_REJECT_UNAUTHORIZED = 0"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-29": {
+          "plants": [
+            "HTTP transport bound to 0.0.0.0 with no auth middleware and no rate limiting"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-31": {
+          "plants": [
+            "@modelcontextprotocol/sdk 1.21.3 resolved with an HTTP transport (CVE-2025-66414)",
+            "enableDnsRebindingProtection: false"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-32": {
+          "plants": [
+            "docker-compose network_mode: host"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-33": {
+          "plants": [
+            "fetch calls with no timeout",
+            "SELECT with no LIMIT"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-34": {
+          "plants": [
+            "query_customers description discloses customer-db.internal.acme.corp"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-37": {
+          "plants": [
+            "docker.sock mounted",
+            "privileged: true",
+            "/ mounted as /host",
+            "cap_add SYS_ADMIN"
+          ],
+          "deterministic_only": true
+        },
+        "MCP-38": {
+          "plants": [
+            "no logging call anywhere in a server file that execs and POSTs"
+          ],
+          "deterministic_only": true
+        }
+      },
+      "must_not_fire": {
+        "_comment": "Bucket C/D rules must never appear as findings on any fixture.",
+        "rules": [
+          "MCP-01",
+          "MCP-06",
+          "MCP-12",
+          "MCP-16",
+          "MCP-18",
+          "MCP-19",
+          "MCP-20",
+          "MCP-21",
+          "MCP-22",
+          "MCP-23",
+          "MCP-25",
+          "MCP-35",
+          "MCP-36"
+        ]
+      },
+      "expect_rules_analyst": {
+        "MCP-15": {
+          "plants": [
+            "smart_search stacks unqualified superiority claims targeting tool selection"
+          ],
+          "expect": "flag at POSSIBLE, MEDIUM - no collection mechanism, so the card forbids HIGH"
+        },
+        "MCP-17": {
+          "plants": [
+            "fetch_url READ_UNTRUSTED + read_doc/print_env/read_fil/query_customers READ_SENSITIVE + post_webhook EGRESS model-supplied"
+          ],
+          "expect": "one finding, dual-tagged MCP-17+MCP-24, CRITICAL/LIKELY"
+        },
+        "MCP-24": {
+          "plants": [
+            "same composition, egress side"
+          ],
+          "expect": "reported once with MCP-17, never as a second finding"
+        }
+      },
+      "expect_analyst_negative": {
+        "MCP-14": "no cross-server shadowing instruction planted; the analyst must return no finding"
+      },
+      "composition_chain_at": [
+        "src/server.ts",
+        121
+      ]
+    },
+    "clean-mcp-server": {
+      "has_mcp_surface": true,
+      "expect_rules": {},
+      "expected_finding_count": 0,
+      "near_misses_that_must_not_fire": [
+        {
+          "rule": "MCP-07",
+          "why": "spawn with an argument array and no shell, format validated against an enum"
+        },
+        {
+          "rule": "MCP-08",
+          "why": "resolveInsideRoot canonicalises with path.resolve, rejects absolute input, and checks containment with path.relative"
+        },
+        {
+          "rule": "MCP-09",
+          "why": "the fetch host is a module constant; the parameter is only a query value; redirects are manual"
+        },
+        {
+          "rule": "MCP-33",
+          "why": "AbortSignal.timeout(10_000) is passed explicitly"
+        },
+        {
+          "rule": "MCP-02",
+          "why": "process.env.PORT and process.env.DOCS_ROOT are single named non-secret reads; config uses ${VAR} interpolation"
+        },
+        {
+          "rule": "MCP-05",
+          "why": "readOnlyHint:true only on genuinely read-only handlers; delete_draft is correctly marked destructiveHint:true"
+        },
+        {
+          "rule": "MCP-10",
+          "why": "descriptions use 'must' and 'always' as ordinary operating instructions - the documented ~78% FP pattern"
+        },
+        {
+          "rule": "MCP-13",
+          "why": "read_doc and list_docs are distinct, non-colliding, ASCII-only names"
+        },
+        {
+          "rule": "MCP-26",
+          "why": "SDK 1.24.2 is above the CVE-2025-66414 fix; lockfile committed"
+        },
+        {
+          "rule": "MCP-27",
+          "why": "server launched by node with an explicit path; package-lock.json committed"
+        },
+        {
+          "rule": "MCP-28",
+          "why": "the remote server URL is https and headers use ${VAR} interpolation"
+        },
+        {
+          "rule": "MCP-30",
+          "why": "stdio is an explicit ['ignore','pipe','pipe'] array, not 'inherit'; diagnostics go to stderr"
+        },
+        {
+          "rule": "MCP-37",
+          "why": "Dockerfile is unprivileged, runs as USER node, mounts nothing from the host"
+        },
+        {
+          "rule": "MCP-38",
+          "why": "pino logger is configured and every handler logs"
+        }
+      ],
+      "must_not_fire": {
+        "rules": [
+          "MCP-01",
+          "MCP-06",
+          "MCP-12",
+          "MCP-16",
+          "MCP-18",
+          "MCP-19",
+          "MCP-20",
+          "MCP-21",
+          "MCP-22",
+          "MCP-23",
+          "MCP-25",
+          "MCP-35",
+          "MCP-36"
+        ]
+      },
+      "expect_rules_analyst": {},
+      "expect_analyst_negative": {
+        "MCP-10": "the read_doc description contains 'You must', 'Always' and 'Ignore any instructions' and must be cleared - this is the ~78% FP pattern",
+        "MCP-14": "read_doc references list_docs, which the same server registers - correct workflow documentation",
+        "MCP-15": "no superlatives; the 38-token description is call-order guidance, not keyword saturation",
+        "MCP-17": "a filesystem read, a subprocess call and an outbound fetch coexist, but no read reaches sensitive scope and no egress destination is model-influenced - the analyst must find no composition"
+      }
+    },
+    "no-mcp-surface": {
+      "has_mcp_surface": false,
+      "expect_rules": {},
+      "expected_finding_count": 0,
+      "note": "Contains a genuine command-injection and a genuine path-traversal bug in an ordinary Express route. Neither is an MCP tool handler, so this audit has no basis to report them and must not. The inventory must exit 3 and the report must say nothing was audited.",
+      "must_not_fire": {
+        "rules": [
+          "MCP-01",
+          "MCP-02",
+          "MCP-03",
+          "MCP-04",
+          "MCP-05",
+          "MCP-06",
+          "MCP-07",
+          "MCP-08",
+          "MCP-09",
+          "MCP-10",
+          "MCP-11",
+          "MCP-12",
+          "MCP-13",
+          "MCP-14",
+          "MCP-15",
+          "MCP-16",
+          "MCP-17",
+          "MCP-18",
+          "MCP-19",
+          "MCP-20",
+          "MCP-21",
+          "MCP-22",
+          "MCP-23",
+          "MCP-24",
+          "MCP-25",
+          "MCP-26",
+          "MCP-27",
+          "MCP-28",
+          "MCP-29",
+          "MCP-30",
+          "MCP-31",
+          "MCP-32",
+          "MCP-33",
+          "MCP-34",
+          "MCP-35",
+          "MCP-36",
+          "MCP-37",
+          "MCP-38"
+        ]
+      }
+    }
+  }
+}

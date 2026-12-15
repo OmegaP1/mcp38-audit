@@ -1,0 +1,14 @@
+{
+  "_analyst": "mcp-code-analyst, dispatched live through the Agent tool (fresh context)",
+  "candidates": [],
+  "dropped": [],
+  "cleared": [],
+  "notes": [
+    "det.json held no candidates (counts: assert 0, adjudicate 0), so there was nothing to adjudicate. Following the spec, no new findings were raised.",
+    "Sanity read of src/server.ts (the only server file in the inventory). It agrees with an empty candidate set. MCP-07: render_doc calls spawn('/usr/bin/pandoc', ['-t', format, target]) with an argument array and no shell. format is limited by a schema enum and checked again against an allowlist at line 96. MCP-08: read_doc, render_doc and delete_draft all go through resolveInsideRoot (lines 24-34). It rejects absolute inputs, runs path.resolve and then checks containment with path.relative, rejecting results that start with '..' or are absolute. MCP-09: weather builds its URL from the fixed-host constant UPSTREAM, and the parameter only fills a query value through encodeURIComponent. Redirects are set to 'manual'. MCP-33: weather passes signal: AbortSignal.timeout(10_000).",
+    "Possible gap, not a finding: resolveInsideRoot uses path.resolve but not fs.realpath. A symlink inside DOCS_ROOT that points outside it would pass the containment check. Whether that matters depends on who can write to DOCS_ROOT, which the code does not show. The orchestrator should decide whether it is worth a posture or checklist note.",
+    "Not assessed: posture items such as the destructive delete_draft tool having no confirmation, the logging of target paths, and the weather client config entry (remote http_streamable with an Authorization header). These belong to the orchestrator."
+  ],
+  "skipped_preconditions": [],
+  "errors": []
+}
