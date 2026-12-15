@@ -2,7 +2,7 @@
 name: mcp-threat-audit
 description: Audits a repository for Model Context Protocol security exposure and returns a severity-ranked, evidence-backed report. Use when auditing an MCP server implementation, reviewing tool manifests or an inputSchema before publishing a server, checking a repository before connecting it to an agent, investigating whether a .mcp.json or claude_desktop_config.json is safe, assessing tool descriptions for poisoning or hidden instructions, or asking which MCP threats apply to a codebase. Also use when someone asks about MCP-38, tool poisoning, prompt-injection exposure through tools, parasitic toolchains, or whether an agent's tool set can exfiltrate data — even if they do not name a taxonomy or say "audit".
 when_to_use: Trigger on requests like "audit this MCP server", "is this .mcp.json safe", "review my tool manifests before I publish", "check this repo before I connect it to Claude", "what MCP threats apply here", "can these tools leak data", "scan for tool poisoning", "MCP security review", "check my MCP config for vulnerabilities".
-allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-threat-audit/scripts/"*), Read, Grep, Glob
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/skills/mcp-threat-audit/scripts/"*), Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-threat-audit/scripts/"*), Read, Grep, Glob
 license: MIT
 metadata:
   taxonomy: "MCP-38 v1.0 (arXiv:2603.18063)"
@@ -25,6 +25,8 @@ claims 38/38 coverage from a folder walk is lying. Do not become that scan.
 ## Run order
 
 Every pass reads the inventory produced by step 1. **No pass re-walks the tree.**
+The scripts need **Python 3.10+** and nothing else: no packages, no network. Commands below use
+`python3`; where that is not on the PATH (typically Windows), run the same commands with `python`.
 `${CLAUDE_PLUGIN_ROOT}` is the plugin root; write intermediates to a scratch directory.
 
 ```bash
@@ -32,7 +34,7 @@ S="${CLAUDE_PLUGIN_ROOT}/skills/mcp-threat-audit/scripts"
 R="${CLAUDE_PLUGIN_ROOT}/skills/mcp-threat-audit/references"
 W="$(mktemp -d)"
 
-python "$S/inventory.py" . -o "$W/inventory.json"   # exit 3 == no MCP surface
+python3 "$S/inventory.py" . -o "$W/inventory.json"   # exit 3 == no MCP surface
 ```
 
 **If `inventory.py` exits 3, stop.** Run `score_and_report.py` with no candidate files to
@@ -45,9 +47,9 @@ Otherwise run the three deterministic passes — they are cheap, they need no mo
 produce the highest-confidence findings:
 
 ```bash
-python "$S/deterministic_scan.py" "$W/inventory.json" -o "$W/det.json"
-python "$S/dependency_check.py"    "$W/inventory.json" -o "$W/dep.json" --osv-out "$W/osv-query.json"
-python "$S/manifest_scan.py"       "$W/inventory.json" -o "$W/man.json"
+python3 "$S/deterministic_scan.py" "$W/inventory.json" -o "$W/det.json"
+python3 "$S/dependency_check.py"    "$W/inventory.json" -o "$W/dep.json" --osv-out "$W/osv-query.json"
+python3 "$S/manifest_scan.py"       "$W/inventory.json" -o "$W/man.json"
 ```
 
 Then dispatch the analysts. Send all three in **one message** so they run concurrently, and
@@ -62,7 +64,7 @@ give each one only the paths it needs:
 Write each agent's returned JSON to `$W/agent-<name>.json`, then score:
 
 ```bash
-python "$S/score_and_report.py" \
+python3 "$S/score_and_report.py" \
   --inventory "$W/inventory.json" --rules "$R/mcp38-rules.json" \
   --candidates "$W/det.json" "$W/man.json" "$W/dep.json" "$W"/agent-*.json \
   --scanned-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

@@ -21,6 +21,9 @@ import os
 import re
 import sys
 
+if sys.version_info < (3, 10):
+    sys.exit("mcp-threat-audit needs Python 3.10 or newer (found %d.%d)." % sys.version_info[:2])
+
 # ---------------------------------------------------------------- config
 
 # A directory containing this marker is skipped entirely. Shipped in this skill's own
