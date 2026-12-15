@@ -5,6 +5,8 @@ security exposure. It works from the MCP-38 threat taxonomy
 ([arXiv:2603.18063](https://arxiv.org/abs/2603.18063), Vulcan Research, March 2026), and its
 reports say plainly which threats a repository scan cannot see.
 
+![A grid of the 38 MCP-38 threats: 25 assessable from a repository, 13 reported as unassessed](docs/images/mcp38-coverage.png)
+
 ## What a repository scan can assess
 
 A scan of the repository can assess 25 of the 38 MCP-38 threats. The other 13 are runtime,
